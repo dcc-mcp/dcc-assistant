@@ -99,3 +99,38 @@ test('indented Markdown code examples survive the reply filter in both views',()
     assert.match(html,/&lt;think&gt;literal code&lt;\/think&gt;/);
   }
 });
+test('backtick spans pair without overlapping so hidden tags cannot escape in either view',()=>{
+  const leaked='PRIVATE_SPAN_SENTINEL';
+  const overlapping=`Start \`\`code \`inner\` code\`\` then <think>${leaked}</think> End`;
+  for (const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:overlapping}]});
+    assert.equal(html.includes(leaked),false);
+    assert.ok(html.includes('Start'));
+  }
+  // A lazy paragraph continuation indented by four spaces stays prose, not a code block.
+  const continued=`Some text\n    continued <think>${leaked}</think> here`;
+  assert.equal(publicReply(continued).includes(leaked),false);
+  // An indented block that does start a block still preserves its literal examples.
+  assert.equal(publicReply(`Block:\n\n    <think>${leaked}</think>`),`Block:\n\n    <think>${leaked}</think>`);
+});
+test('legitimate multi-line inline code examples survive the reply filter',()=>{
+  const example='Text `<think>sample\nXML</think>` more';
+  assert.equal(publicReply(example),example);
+  for (const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:example}]});
+    assert.match(html,/&lt;think&gt;sample/);
+    assert.match(html,/XML&lt;\/think&gt;/);
+  }
+});
+test('pending details omitted by the host fall back to persisted details; explicit empty clears',()=>{
+  const summary='Published persisted summary';
+  const messages=[{id:'a',role:'assistant',content:'streamed',publicDetails:[{kind:'summary',text:summary}]}];
+  const pending={key:'r',input:'User request',text:'streamed',assistantMessageId:'a',publicDetails:undefined};
+  const html=render({...props,mode:'coding',messages,pending,onCancel:async()=>{}});
+  assert.ok(html.includes(summary));
+  assert.equal(html.includes('未提供公开活动'),false);
+  // Explicit empty list must still clear the published details.
+  const cleared=render({...props,mode:'coding',messages,pending:{...pending,publicDetails:[]},onCancel:async()=>{}});
+  assert.equal(cleared.includes(summary),false);
+  assert.ok(cleared.includes('未提供公开活动'));
+});

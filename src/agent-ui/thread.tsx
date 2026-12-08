@@ -174,6 +174,11 @@ export function AgentThread({
     // Explicit host IDs, never content equality, identify persisted portions of a pending turn.
     const seen = new Set<string>();
     let nextReply = 1;
+    // A pending turn whose host omitted optional details inherits the published details of
+    // the matching persisted message; an explicit empty array still clears them.
+    const persistedDetails = pending?.assistantMessageId
+      ? messages.find((message) => message.role === "assistant" && message.id === pending.assistantMessageId)?.publicDetails
+      : undefined;
     const items = messages.flatMap((message): ThreadMessageLike[] => {
       if (message.role !== "user" && message.role !== "assistant") return [];
       if (seen.has(message.id) || (pending?.assistantMessageId === message.id && message.role === 'assistant')) return [];
@@ -187,9 +192,10 @@ export function AgentThread({
         { id: pending.userMessageId ?? pending.key + "-user", role: "user", content: pending.input,
           createdAt: pending.createdAt,
           metadata: { custom: { source: pending.source } } });
+      const details = pending.publicDetails === undefined ? persistedDetails : pending.publicDetails;
       items.push({ id: pending.assistantMessageId ?? pending.key + "-assistant", role: "assistant", content: publicReply(pending.text),
           createdAt: pending.createdAt, status: { type: "running" },
-          metadata: { custom: { ordinal: nextReply, publicDetails: approvedDetails(pending.publicDetails) } } },
+          metadata: { custom: { ordinal: nextReply, publicDetails: approvedDetails(details) } } },
       );
     }
     return items;

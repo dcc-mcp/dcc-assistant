@@ -49,21 +49,18 @@ export function publicNotice(value: unknown): HostNotice | undefined {
 // instead of interpreting them as authorization to expose tools, model state, or raw JSON.
 const thoughtTag = /<(\/?)(think|thinking|analysis|reasoning)\b[^>]*>/gi;
 const indentedCode = /^(?: {4}|\t)/;
+const fenceOpen = /^ {0,3}(`{3,}|~{3,})/;
 
-/** Only backtick runs that pair with a same-length run form a valid inline code span on a line. */
-function inlineCodeSpans(line: string): [number, number][] {
-  const open: { index: number; length: number }[] = [];
-  const spans: [number, number][] = [];
-  for (const run of line.matchAll(/`+/g)) {
-    const token = { index: run.index!, length: run[0].length };
-    const match = open.findIndex((value) => value.length === token.length);
-    if (match < 0) open.push(token);
-    else {
-      spans.push([open[match].index, token.index + token.length]);
-      open.splice(match, 1);
+/** Markdown treats an unmatched backtick as literal text, so only open a span when it can close. */
+function hasClosingRun(lines: string[], lineIndex: number, from: number, length: number): boolean {
+  for (let i = lineIndex; i < lines.length; i++) {
+    // A blank line, indented block or fence ends the paragraph and cannot host a closing run.
+    if (i > lineIndex && (!lines[i].trim() || indentedCode.test(lines[i]) || fenceOpen.test(lines[i]))) return false;
+    for (const run of lines[i].slice(i === lineIndex ? from : 0).matchAll(/`+/g)) {
+      if (run[0].length === length) return true;
     }
   }
-  return spans;
+  return false;
 }
 
 export function publicReply(text: string): string {
@@ -71,31 +68,69 @@ export function publicReply(text: string): string {
   const lines = text.replaceAll('\r\n', '\n').split('\n');
   const output: string[] = [];
   let fence = '', omit = false;
+  let inlineTicks = 0;       // length of an open inline code span, spanning lines within a paragraph
   const hidden: string[] = [];
-  for (const line of lines) {
+  let afterBlank = true;     // an indented code block can only start at a block boundary
+  for (let lineNumber = 0; lineNumber < lines.length; lineNumber++) {
+    const line = lines[lineNumber];
     if (fence) {
       if (!omit) output.push(line);
       const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) { fence = ''; omit = false; }
       continue;
     }
+    // Fences are block-level and interrupt any open paragraph or inline span.
     const open = !hidden.length && /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/.exec(line);
     if (open) {
       fence = open[1];
       omit = /^(?:auroraview-[\w-]+|dcc-plan|cuemesh-[\w-]+|think|thinking|reasoning|analysis|chain-of-thought)$/i.test(open[2]);
+      inlineTicks = 0;
       if (!omit) output.push(line);
+      afterBlank = false;
       continue;
     }
-    // Four-space indentation is a literal code block, not a provider stream: keep its examples verbatim.
-    if (indentedCode.test(line) && !hidden.length) { output.push(line); continue; }
-    // Pair spans within the line; a lone backtick is literal text, not an open span that hides the next fence.
-    const code = hidden.length ? [] : inlineCodeSpans(line);
-    const literal = (index: number) => code.some(([start, end]) => index >= start && index < end);
+    if (!line.trim()) {
+      inlineTicks = 0; // a paragraph boundary ends an inline span
+      afterBlank = true;
+      if (!hidden.length) output.push(line);
+      continue;
+    }
+    // Four-space indentation is a code block only at a block start; a lazy paragraph
+    // continuation stays prose, so its examples cannot smuggle thought tags through.
+    if (afterBlank && !hidden.length && !inlineTicks && indentedCode.test(line)) {
+      output.push(line);
+      afterBlank = false;
+      continue;
+    }
+    afterBlank = false;
+    if (hidden.length) inlineTicks = 0;
+
+    // Pair backtick runs left to right into non-overlapping spans; runs of a different
+    // length inside an open span are literal content. Spans may cross lines, matching
+    // Markdown inline code, so examples survive while unmatched ticks stay harmless.
+    const literal: [number, number][] = [];
+    if (!hidden.length) {
+      let start = inlineTicks ? 0 : -1;
+      for (const run of line.matchAll(/`+/g)) {
+        const at = run.index!, length = run[0].length;
+        if (inlineTicks) {
+          if (length === inlineTicks) {
+            literal.push([start, at + length]);
+            inlineTicks = 0;
+            start = -1;
+          }
+        } else if (hasClosingRun(lines, lineNumber, at + length, length)) {
+          inlineTicks = length; start = at;
+        }
+      }
+      if (inlineTicks && start >= 0) literal.push([start, line.length]);
+    }
+
     let shown = '', from = 0;
     for (const token of line.matchAll(thoughtTag)) {
       const at = token.index!, value = token[0];
       if (!hidden.length) shown += line.slice(from, at);
-      if (!hidden.length && literal(at)) shown += value;
+      if (!hidden.length && literal.some(([s, e]) => at >= s && at < e)) shown += value;
       else if (token[1] === '/') {
         if (hidden.at(-1) === token[2].toLowerCase()) hidden.pop();
       } else hidden.push(token[2].toLowerCase());
