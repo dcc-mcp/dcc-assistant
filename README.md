@@ -25,3 +25,33 @@ Alternatively, with the browser installed: `vx just validate`. For an installed 
 3. Supply immutable snapshots through `getSnapshot()` and `subscribe()`. `instanceId` identifies a single active instance; snapshots and operations must match. The host must scope and authorize every read and mutation (including agent/session/run ownership), return only visible main sessions and revalidate at dispatch. `send` resolves once accepted, not when the model finishes; publish `pending` changes and final history through the subscription. Replace snapshots atomically and explicitly disconnect on loss of scope. On instance replacement, call `unmount()`, destroy old subscriptions, and mount a new client. Incomplete, revoked, read-only or stale context must never enable sending.
 
 There is **no implemented live broker** here: [Desktop adoption](https://github.com/dcc-mcp/dcc-mcp-desktop/issues/32) owns the native integration. A host must never pass keys, filesystem handles, raw command clients or unfiltered RPC to a web page. Assistant Markdown renders links/images as inert descriptions; no raw HTML or active embeds. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [TRADEMARKS.md](TRADEMARKS.md).
+
+## Maintainer release procedure (not run by CI)
+
+After review, integration acceptance and merge, run the workflow on the **exact** protected `main` commit selected for release. Obtain the successful `Verify shared assistant` **push** run ID through the trusted repository UI; do not use a fork or `pull_request` artifact. Example POSIX shell commands (GitHub CLI, `jq`, `sha256sum` and Node required):
+
+```sh
+set -eu
+repo=dcc-mcp/dcc-assistant
+: "${RUN_ID:?Set the reviewed successful main push workflow run ID}"
+gh api "repos/$repo/actions/runs/$RUN_ID" > run.json
+jq -e '.conclusion=="success" and .event=="push" and .head_branch=="main" and .path==".github/workflows/verify.yml" and .head_repository.full_name=="dcc-mcp/dcc-assistant"' run.json >/dev/null
+commit=$(jq -er '.head_sha' run.json)
+git fetch origin main --tags
+git merge-base --is-ancestor "$commit" origin/main
+version=$(git show "$commit:package.json" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).version)')
+tag="v$version"
+name="dcc-assistant-web-$version.zip"
+# A maintainer creates and pushes this exact protected version tag via approved policy.
+# Refuse a missing or mismatched tag; do not let gh create one from the default branch.
+test "$(git rev-parse "$tag^{commit}")" = "$commit"
+mkdir release-input && cd release-input
+gh run download "$RUN_ID" -R "$repo" -n "dcc-assistant-web-$commit"
+test "$(wc -l < "$name.sha256")" -eq 1
+test "$(cut -c67- "$name.sha256")" = "$name"
+sha256sum -c "$name.sha256"
+gh release create "$tag" "$name" "$name.sha256" -R "$repo" --verify-tag --draft \
+  --title "DCC Assistant $version" --notes "Validated UI artifact from $commit, workflow run $RUN_ID."
+```
+
+Run these commands from a trusted checkout in a clean workspace (the example creates `run.json` and `release-input/`; never commit them). Validate the draft digest and host compatibility before publishing the draft. If a tag or published release already exists unexpectedly, stop and investigate rather than overwriting assets. Consumers pin this asset and digest; **Desktop does not rebuild the UI**.
