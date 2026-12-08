@@ -28,6 +28,7 @@ export function Assistant({client}: {client?: AssistantClient}) {
     }
   }, [panel]);
   const [error, setError] = useState<{instance: string; session?: string} | null>(null);
+  const visibleError = error && error.instance === view.instanceId && error.session === session?.id;
   const run = async (intent: Intent) => {
     if (lock.current) throw new Error('正在处理');
     lock.current = true; setBusy(true); setError(null);
@@ -43,10 +44,10 @@ export function Assistant({client}: {client?: AssistantClient}) {
   return <AgentWorkspace className="cm-workbench" layout={{historyPercent: 17, previewPercent: 18}}
     toolbar={<label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode}
       onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label>}
-    notices={<>
+    notices={(notice || visibleError) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
-      {error && error.instance === view.instanceId && error.session === session?.id && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
-    </>}
+      {visibleError && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
+    </div>}
     labels={{ history: '记录', conversation: '对话' }} resizeLabels={{ history: '调整会话侧栏宽度' }}
     selectedPanel={panel} onPanelChange={setPanel}
     history={<WorkspaceSidebar mainAgent={view.agent} sessions={view.sessions} sessionId={session?.id}

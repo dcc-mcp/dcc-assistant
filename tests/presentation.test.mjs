@@ -73,3 +73,29 @@ test('literal Markdown examples and the user’s own instructions are never remo
   const html=render({...props,messages:[{id:'user1',role:'user',content:user}]});assert.ok(html.includes('&lt;think&gt;example&lt;/think&gt;'));
   assert.equal(publicReply('Start<think>hidden<analysis>also hidden</analysis></think>End'),'StartEnd');
 });
+test('an unpaired backtick cannot reopen a hidden legacy envelope in either view',()=>{
+  const leaked='PRIVATE_PLAN_SENTINEL';
+  const reply='A plain reply with one ` unmatched backtick';
+  for (const fence of ['```dcc-plan','~~~dcc-plan']) {
+    const output=publicReply(`${reply}\n\n${fence}\n${leaked}\n\`\`\`\nTail`);
+    assert.equal(output.includes(leaked),false);
+    assert.equal(output.includes(fence),false);
+    assert.ok(output.startsWith(reply));
+  }
+  // A lone backtick must also not open an inline span that hides a later real thought tag.
+  assert.equal(publicReply('A ` tick then <think>private</think>'),'A ` tick then ');
+  // The filter is shared, so both Simple and Coding render the same sanitized text.
+  for (const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:`${reply}\n\n\`\`\`dcc-plan\n${leaked}\n\`\`\``}]});
+    assert.equal(html.includes(leaked),false);
+  }
+});
+test('indented Markdown code examples survive the reply filter in both views',()=>{
+  const example='Answer:\n\n    <think>literal code</think>\n\nDone';
+  assert.equal(publicReply(example),example);
+  assert.equal(publicReply('\t<analysis>literal tab code</analysis>'),'\t<analysis>literal tab code</analysis>');
+  for (const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:example}]});
+    assert.match(html,/&lt;think&gt;literal code&lt;\/think&gt;/);
+  }
+});

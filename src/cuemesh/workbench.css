@@ -416,7 +416,10 @@
 .cm-workbench .cm-chat-header { justify-content: space-between; padding: .6rem 1rem; min-height: 3.2rem; }
 .cm-chat-header .cm-conversation-identity { justify-content: start; margin: 0; }
 .cm-chat-header .cm-chat-heading { align-items: start; }
-.cm-notice { color: var(--cm-text); border-inline-start: 2px solid var(--cm-accent); padding: .5rem .65rem; }
+/* Bound host notices so a long announcement cannot push the composer off a narrow window. */
+.cm-notice-region { flex: none; max-height: 7rem; overflow-y: auto; overscroll-behavior: contain; }
+.cm-notice-region .cm-chat-error { overflow-wrap: anywhere; }
+.cm-notice { color: var(--cm-text); border-inline-start: 2px solid var(--cm-accent); padding: .5rem .65rem; overflow-wrap: anywhere; }
 .av-run-status, .av-public-unavailable { display: flex; align-items: center; gap: .5rem; margin: .4rem 0; color: var(--cm-muted); font-size: .75rem; }
 .av-public-summary { border-inline-start: 2px solid var(--cm-edge); padding-inline-start: .55rem; color: var(--cm-text); overflow-wrap: anywhere; }
 .av-run-pulse { display: inline-block; flex: none; width: .45rem; height: .45rem; border-radius: 50%; background: var(--cm-accent); }

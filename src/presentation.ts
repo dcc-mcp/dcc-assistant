@@ -47,11 +47,30 @@ export function publicNotice(value: unknown): HostNotice | undefined {
 // The producer MUST send only final/streamed user-visible response text. Private provider streams
 // are not an input to this UI. Drop legacy fenced envelopes, even malformed/incomplete ones,
 // instead of interpreting them as authorization to expose tools, model state, or raw JSON.
+const thoughtTag = /<(\/?)(think|thinking|analysis|reasoning)\b[^>]*>/gi;
+const indentedCode = /^(?: {4}|\t)/;
+
+/** Only backtick runs that pair with a same-length run form a valid inline code span on a line. */
+function inlineCodeSpans(line: string): [number, number][] {
+  const open: { index: number; length: number }[] = [];
+  const spans: [number, number][] = [];
+  for (const run of line.matchAll(/`+/g)) {
+    const token = { index: run.index!, length: run[0].length };
+    const match = open.findIndex((value) => value.length === token.length);
+    if (match < 0) open.push(token);
+    else {
+      spans.push([open[match].index, token.index + token.length]);
+      open.splice(match, 1);
+    }
+  }
+  return spans;
+}
+
 export function publicReply(text: string): string {
   if (typeof text !== 'string') return '';
   const lines = text.replaceAll('\r\n', '\n').split('\n');
   const output: string[] = [];
-  let fence = '', omit = false, inlineTicks = 0;
+  let fence = '', omit = false;
   const hidden: string[] = [];
   for (const line of lines) {
     if (fence) {
@@ -60,30 +79,27 @@ export function publicReply(text: string): string {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) { fence = ''; omit = false; }
       continue;
     }
-    const open = !hidden.length && !inlineTicks && /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/.exec(line);
+    const open = !hidden.length && /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/.exec(line);
     if (open) {
       fence = open[1];
       omit = /^(?:auroraview-[\w-]+|dcc-plan|cuemesh-[\w-]+|think|thinking|reasoning|analysis|chain-of-thought)$/i.test(open[2]);
       if (!omit) output.push(line);
       continue;
     }
-    // Outside literal Markdown code, suppress legacy thought tags and their open streaming tails.
-    // Tags inside normal fenced/inline code examples are public answer text, not provider events.
+    // Four-space indentation is a literal code block, not a provider stream: keep its examples verbatim.
+    if (indentedCode.test(line) && !hidden.length) { output.push(line); continue; }
+    // Pair spans within the line; a lone backtick is literal text, not an open span that hides the next fence.
+    const code = hidden.length ? [] : inlineCodeSpans(line);
+    const literal = (index: number) => code.some(([start, end]) => index >= start && index < end);
     let shown = '', from = 0;
-    for (const token of line.matchAll(/`+|<(\/?)(think|thinking|analysis|reasoning)\b[^>]*>/gi)) {
-      if (!hidden.length) shown += line.slice(from, token.index);
-      const literal = token[0];
-      if (literal[0] === '`') {
-        if (!hidden.length) {
-          if (!inlineTicks) inlineTicks = literal.length;
-          else if (inlineTicks === literal.length) inlineTicks = 0;
-          shown += literal;
-        }
-      } else if (inlineTicks && !hidden.length) shown += literal;
+    for (const token of line.matchAll(thoughtTag)) {
+      const at = token.index!, value = token[0];
+      if (!hidden.length) shown += line.slice(from, at);
+      if (!hidden.length && literal(at)) shown += value;
       else if (token[1] === '/') {
         if (hidden.at(-1) === token[2].toLowerCase()) hidden.pop();
       } else hidden.push(token[2].toLowerCase());
-      from = token.index + literal.length;
+      from = at + value.length;
     }
     if (!hidden.length) shown += line.slice(from);
     if (shown || !hidden.length) output.push(shown);
