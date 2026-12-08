@@ -12,7 +12,7 @@ jobs:
     with:
       ref: 447bc0af5ee97173426c62b4a80c10497ad08eca
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Supported by the locked Playwright 1.56.1 browser.
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
