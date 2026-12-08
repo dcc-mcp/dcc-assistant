@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {AgentThread} from '../.test-build/agent-ui/thread.js';
+import {MODE_KEY, publicDetails, publicNotice, publicReply, readMode} from '../.test-build/presentation.js';
+
+const secret = 'PRIVATE_FIXTURE_FIELD_NOT_FOR_PRESENTATION';
+const operations = [
+  {kind:'summary', text:'Public milestone', reasoning:secret},
+  {kind:'tool', name:'Inspect selection', status:'running', input:secret, output:secret},
+  {kind:'command', command:'format --check', status:'completed', exitCode:0, cwd:secret},
+  {kind:'diff', path:'sample.txt', patch:'@@ -1 +1 @@\n-before\n+after', status:'completed', raw:secret},
+  {kind:'reasoning', text:secret}, {kind:'analysis', text:secret}, {type:'tool', payload:{secret}},
+];
+const reply=`First public paragraph\n\n\`\`\`auroraview-command\n{"command":"${secret}","status":"completed"}\n\`\`\`\nFinal public paragraph`;
+const props = {messages:[{id:'m',role:'assistant',content:reply,publicDetails:operations,reasoning:secret}],enabled:true,onSend:async()=>{}};
+const render = p=>renderToStaticMarkup(createElement(AgentThread,p));
+
+test('new or invalid preferences default to Simple and preference is not auth state',()=>{
+  assert.equal(MODE_KEY,'dcc-assistant:conversation-mode:v1');
+  for(const v of [undefined,null,{},'CODING','invalid']) assert.equal(readMode(v),'simple');
+  assert.equal(readMode('coding'),'coding');
+});
+test('only provider-published scalar fields survive the projection',()=>{
+  const {activities,summaries}=publicDetails(operations);
+  assert.deepEqual(summaries,['Public milestone']);
+  assert.deepEqual(activities.map(a=>Object.keys(a)),[['kind','status','name'],['kind','status','command','exitCode'],['kind','status','path','patch']]);
+  assert.doesNotMatch(JSON.stringify({activities,summaries}),new RegExp(secret));
+});
+test('malformed details are discarded instead of rendered as fallback JSON',()=>{
+  assert.deepEqual(publicDetails([{kind:'tool',name:{secret},status:'completed'},{kind:'diff',path:'x',patch:'x'.repeat(65537),status:'completed'},{kind:'summary',text:'x'.repeat(2049)},{kind:'command',command:'x',status:'unknown'}]),{activities:[],summaries:[]});
+  assert.equal(publicDetails(Array(99).fill({kind:'summary',text:'ok'})).summaries.length,32);
+});
+test('legacy activity envelopes are not authority, unknown or incomplete envelope content never becomes public JSON',()=>{
+  for (const marker of ['auroraview-diff','auroraview-activity','cuemesh-agent','dcc-plan','reasoning']) {
+    assert.equal(publicReply(`Answer\n\`\`\`${marker}\nmalformed ${secret}`),'Answer');
+    assert.equal(publicReply(`A\n~~~${marker}\n${secret}\n~~~\nB`),'A\nB');
+  }
+  assert.equal(publicReply(`A<think>${secret}</think>B<reasoning>${secret}`),'AB');
+  assert.equal(publicReply('```js\nconsole.log(2)\n```'),'```js\nconsole.log(2)\n```');
+  assert.equal(publicReply(reply).includes('Final public paragraph'),true);
+});
+test('completed Simple reply is readable while neither private nor operational fields enter rendered HTML',()=>{
+  const html=render(props); assert.match(html,/Final public paragraph/);
+  assert.doesNotMatch(html,/PRIVATE_FIXTURE|Public milestone|Inspect selection|format --check|av-run-status/);
+});
+test('Coding reveals only published summaries and activity, not protocol data or private fields',()=>{
+  const html=render({...props,mode:'coding'});
+  for(const s of ['Final public paragraph','Public milestone','Inspect selection','format --check','sample.txt']) assert.ok(html.includes(s));
+  assert.doesNotMatch(html,/PRIVATE_FIXTURE|auroraview-command|av-run-status/);
+});
+test('pending feedback survives first reply fragment and stop stays available in both views',()=>{
+  for(const mode of ['coding','simple']) for(const text of ['','Public fragment']) {
+    const html=render({...props,mode,pending:{key:'r',input:'User request',text,publicDetails:[]},onCancel:async()=>{}});
+    assert.match(html,/class="av-run-status" role="status"/); assert.match(html,/aria-label="Stop"/);
+    assert.equal(html.includes('未提供公开活动'),mode==='coding'); if(text)assert.ok(html.includes(text));
+  }
+});
+test('public notices permit only the owning host to communicate an approval or error message',()=>{
+  for (const kind of ['approval','error']) assert.deepEqual(publicNotice({kind,text:'Published notice',payload:{secret}}),{kind,text:'Published notice'});
+  for(const notice of [{kind:'thinking',text:secret},{kind:'error',text:{secret}},undefined]) assert.equal(publicNotice(notice),undefined);
+});
+test('explicit host message IDs keep pending and persisted roles from duplicating; equal text in distinct turns is preserved',()=>{
+  const html=render({...props,messages:[{id:'first',role:'user',content:'Same text'},{id:'second',role:'user',content:'Same text'},{id:'third',role:'assistant',content:'Replaced partial'}],pending:{key:'r',input:'Same text',text:'Stream partial',userMessageId:'second',assistantMessageId:'third'}});
+  assert.equal(html.split('Same text').length-1,2);assert.doesNotMatch(html,/Replaced partial/);assert.ok(html.includes('Stream partial'));
+});
+test('literal Markdown examples and the user’s own instructions are never removed as provider fields',()=>{
+  const fenced='```xml\n<think>sample XML</think>\n```';
+  const inline='Try `<think>sample XML</think>` and ``<analysis>x</analysis>``.';
+  for(const example of [fenced,inline]) assert.equal(publicReply(example),example);
+  const user='Do not strip my <think>example</think> instructions';
+  const html=render({...props,messages:[{id:'user1',role:'user',content:user}]});assert.ok(html.includes('&lt;think&gt;example&lt;/think&gt;'));
+  assert.equal(publicReply('Start<think>hidden<analysis>also hidden</analysis></think>End'),'StartEnd');
+});

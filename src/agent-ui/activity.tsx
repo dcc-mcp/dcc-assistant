@@ -170,19 +170,23 @@ function ActivityCard({
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const kindLabel = kind === "tool" ? labels.tool : labels.command;
-  return <article className="av-agent-activity-card" data-kind={kind} data-status={activity.status}>
-    <button type="button" className="av-agent-activity-summary" aria-expanded={expanded}
-      aria-controls={detailsId} title={expanded ? labels.hideDetails : labels.showDetails}
-      onClick={() => setExpanded((value) => !value)}>
+  const hasDetails = activity.kind === 'command'
+    ? !!(activity.cwd || activity.output || activity.error || activity.command.includes('\n') || activity.exitCode !== undefined)
+    : !!(activity.input || activity.output || activity.error);
+  const row = <>
       <span className="av-agent-activity-kind" aria-hidden="true">{kind === "tool" ? "◇" : "$"}</span>
       <span className="av-agent-activity-label">{kindLabel}</span>
       <span className="av-agent-activity-title" title={title}>{title}</span>
       {summary && <span className="av-agent-activity-summary-text" title={summary}>{summary}</span>}
       <Status status={activity.status} labels={labels} />
       <ActivityTime activity={activity} formatTime={formatTime} />
-      <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
-    </button>
-    {expanded && <div className="av-agent-activity-details" id={detailsId}>{children}</div>}
+      {hasDetails && <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>}
+    </>;
+  return <article className="av-agent-activity-card" data-kind={kind} data-status={activity.status}>
+    {hasDetails ? <button type="button" className="av-agent-activity-summary" aria-expanded={expanded}
+      aria-controls={expanded ? detailsId : undefined} title={expanded ? labels.hideDetails : labels.showDetails}
+      onClick={() => setExpanded(value => !value)}>{row}</button> : <div className="av-agent-activity-summary">{row}</div>}
+    {hasDetails && expanded && <div className="av-agent-activity-details" id={detailsId}>{children}</div>}
   </article>;
 }
 
@@ -193,7 +197,7 @@ export function AgentToolCard({ activity, labels: overrides, formatTime }: Agent
     labels={labels} formatTime={formatTime}>
     {activity.input && <DetailSection label={labels.input} code>{activity.input}</DetailSection>}
     {activity.error && <DetailSection label={labels.error} code>{activity.error}</DetailSection>}
-    <DetailSection label={labels.output} code>{activity.output || labels.noOutput}</DetailSection>
+    {activity.output && <DetailSection label={labels.output} code>{activity.output}</DetailSection>}
   </ActivityCard>;
 }
 
@@ -205,7 +209,7 @@ export function AgentCommandCard({ activity, labels: overrides, formatTime }: Ag
     {activity.cwd && <DetailSection label={labels.workingDirectory} code>{activity.cwd}</DetailSection>}
     {activity.exitCode !== undefined && <DetailSection label={labels.exitCode}>{activity.exitCode}</DetailSection>}
     {activity.error && <DetailSection label={labels.error} code>{activity.error}</DetailSection>}
-    <DetailSection label={labels.output} code>{activity.output || labels.noOutput}</DetailSection>
+    {activity.output && <DetailSection label={labels.output} code>{activity.output}</DetailSection>}
   </ActivityCard>;
 }
 

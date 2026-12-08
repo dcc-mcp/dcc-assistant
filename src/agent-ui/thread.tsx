@@ -8,12 +8,7 @@ import {
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
-import {
-  mergeAgentActivities,
-  parseAgentActivityFences,
-  readAgentActivities,
-  type AgentActivity,
-} from "./activity-model.js";
+import { publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
 const Markdown = lazy(() => import("../Markdown.js"));
@@ -24,18 +19,21 @@ export interface AgentMessage {
   content: string;
   source?: string;
   createdAt?: Date;
-  /** Host-normalized tool, command, or diff activity from the same message/run. */
-  activities?: readonly AgentActivity[];
+  /** Published by the trusted host; not a raw provider event. */
+  publicDetails?: readonly PublicDetail[];
 }
 
 export interface AgentPendingTurn {
+  /** Set when the host has already persisted this pending turn in history. */
+  userMessageId?: string;
+  assistantMessageId?: string;
   key: string;
   input: string;
   text: string;
   source?: string;
   createdAt?: Date;
-  /** Activity that belongs to the active run, before an assistant message is persisted. */
-  activities?: readonly AgentActivity[];
+  /** Published by the trusted host; not a raw provider event. */
+  publicDetails?: readonly PublicDetail[];
 }
 
 interface ThreadLabels {
@@ -61,12 +59,14 @@ const english: ThreadLabels = {
 };
 
 const Presentation = createContext<{
+  mode?: ConversationMode;
   author?: ReactNode;
   formatTime?: (date: Date) => string;
   renderAssistantExtension?: (messageId: string) => ReactNode;
 }>({});
 
 export interface AgentThreadProps {
+  mode?: ConversationMode;
   messages: readonly AgentMessage[];
   pending?: AgentPendingTurn;
   enabled: boolean;
@@ -95,9 +95,10 @@ function MessageTime() {
 }
 
 function UserMessage() {
+  const showSource = useContext(Presentation).mode === "coding";
   const source = useAuiState((state) => state.message.metadata.custom.source);
   return <MessagePrimitive.Root className="av-agent-user">
-    <div className="av-agent-source">{typeof source === "string" && <span>{source}</span>}<MessageTime /></div>
+    <div className="av-agent-source">{showSource && typeof source === "string" && <span>{source}</span>}<MessageTime /></div>
     <div className="av-agent-user-text"><MessagePrimitive.Parts /></div>
   </MessagePrimitive.Root>;
 }
@@ -112,24 +113,36 @@ function ReplyText({ text }: { text: string }) {
 }
 
 function AssistantMessage({ waiting, copy }: Pick<ThreadLabels, "waiting" | "copy">) {
-  const { author, formatTime, renderAssistantExtension } = useContext(Presentation);
+  const { mode, author, formatTime, renderAssistantExtension } = useContext(Presentation);
   const messageId = useAuiState((state) => state.message.id);
+  const ordinal = useAuiState(state => state.message.metadata.custom.ordinal);
   const running = useAuiState((state) => state.message.status?.type === "running");
-  const hasText = useAuiState((state) => state.message.content.some((part) => part.type === "text" && part.text.length > 0));
-  const activityValue = useAuiState((state) => state.message.metadata.custom.activities);
-  const activities = useMemo(() => readAgentActivities(activityValue), [activityValue]);
-  return <MessagePrimitive.Root className="av-agent-assistant">
+  const hasAnswer = useAuiState(state => state.message.content.some(part => part.type === 'text' && !!part.text.trim()));
+  const details = useAuiState(state => state.message.metadata.custom.publicDetails);
+  const visible = useMemo(() => publicDetails(mode === 'coding' ? details : undefined), [mode, details]);
+  if (!running && !hasAnswer && (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
+  return <MessagePrimitive.Root className="av-agent-assistant" data-message-id={messageId} role="group" aria-label={typeof ordinal === 'number' ? `助手回复 · ${ordinal}` : '助手回复'}>
     {author && <div className="av-agent-source">{author}<MessageTime /></div>}
-    {running && !hasText && <p role="status" className="av-agent-source">{waiting}</p>}
     <MessagePrimitive.Parts components={{ Text: ReplyText }} />
-    <AgentActivityList activities={activities} formatTime={formatTime} />
-    <ActionBarPrimitive.Root hideWhenRunning>
+    {running && <p className="av-run-status" role="status" aria-live="polite"><span className="av-run-pulse" aria-hidden="true"/>{waiting}</p>}
+    {mode === 'coding' && <>
+      {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
+      <AgentActivityList activities={visible.activities} formatTime={formatTime} />
+      {running && !visible.activities.length && !visible.summaries.length && <p className="av-public-unavailable">未提供公开活动</p>}
+    </>}
+    {hasAnswer && <ActionBarPrimitive.Root hideWhenRunning>
       <ActionBarPrimitive.Copy asChild>
         <button type="button" className="av-agent-secondary">{copy}</button>
       </ActionBarPrimitive.Copy>
-    </ActionBarPrimitive.Root>
+    </ActionBarPrimitive.Root>}
     {!running && renderAssistantExtension?.(messageId)}
   </MessagePrimitive.Root>;
+}
+
+// Only projected fields enter the third-party thread store, even when details are hidden.
+function approvedDetails(value: unknown) {
+  const { summaries, activities } = publicDetails(value);
+  return [...summaries.map(text => ({kind: 'summary', text})), ...activities];
 }
 
 const identity = (message: ThreadMessageLike) => message;
@@ -148,7 +161,7 @@ function ThreadSend({ id, label, enabled }: { id?: string; label: string; enable
 }
 
 export function AgentThread({
-  messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
+  mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
@@ -158,26 +171,25 @@ export function AgentThread({
     AssistantMessage: () => <AssistantMessage waiting={text.waiting} copy={text.copy} />,
   }), [text.waiting, text.copy]);
   const content = useMemo<ThreadMessageLike[]>(() => {
+    // Explicit host IDs, never content equality, identify persisted portions of a pending turn.
+    const seen = new Set<string>();
+    let nextReply = 1;
     const items = messages.flatMap((message): ThreadMessageLike[] => {
       if (message.role !== "user" && message.role !== "assistant") return [];
-      const parsed = message.role === "assistant" ? parseAgentActivityFences(message.content) : undefined;
-      const activities = message.role === "assistant"
-        ? mergeAgentActivities(readAgentActivities(message.activities), parsed?.activities ?? [])
-        : [];
-      return [{ id: message.id, role: message.role, content: parsed?.content ?? message.content,
+      if (seen.has(message.id) || (pending?.assistantMessageId === message.id && message.role === 'assistant')) return [];
+      seen.add(message.id);
+      return [{ id: message.id, role: message.role, content: message.role === 'assistant' ? publicReply(message.content) : message.content,
         createdAt: message.createdAt,
-        metadata: { custom: { source: message.source, activities } } }];
+        metadata: { custom: { source: message.source, ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
     });
     if (pending) {
-      const parsed = parseAgentActivityFences(pending.text);
-      const activities = mergeAgentActivities(readAgentActivities(pending.activities), parsed.activities);
-      items.push(
-        { id: pending.key + "-user", role: "user", content: pending.input,
+      if (!pending.userMessageId || !seen.has(pending.userMessageId)) items.push(
+        { id: pending.userMessageId ?? pending.key + "-user", role: "user", content: pending.input,
           createdAt: pending.createdAt,
-          metadata: { custom: { source: pending.source } } },
-        { id: pending.key + "-assistant", role: "assistant", content: parsed.content,
+          metadata: { custom: { source: pending.source } } });
+      items.push({ id: pending.assistantMessageId ?? pending.key + "-assistant", role: "assistant", content: publicReply(pending.text),
           createdAt: pending.createdAt, status: { type: "running" },
-          metadata: { custom: { activities } } },
+          metadata: { custom: { ordinal: nextReply, publicDetails: approvedDetails(pending.publicDetails) } } },
       );
     }
     return items;
@@ -196,7 +208,7 @@ export function AgentThread({
     onCancel,
   });
 
-  return <Presentation.Provider value={{ author: assistantIdentity, formatTime, renderAssistantExtension }}>
+  return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension }}>
     <AssistantRuntimeProvider runtime={runtime}>
     <ThreadPrimitive.Root className="av-agent-thread">
       <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>
