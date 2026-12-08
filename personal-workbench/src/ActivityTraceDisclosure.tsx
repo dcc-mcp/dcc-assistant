@@ -67,8 +67,15 @@ function buildCollapsedHeadline({
   }
 
   if (visibleSteps.length === 1) {
-    const only = cleanStepLine(visibleSteps[0]!.text);
+    const step = visibleSteps[0]!;
+    const only = cleanStepLine(step.text);
     const kind = classifyStepKind(only);
+    if (step.status === 'failed') {
+      return {
+        icon: kind === 'search' ? 'search' : 'command',
+        text: kind === 'search' ? `核验失败 ${only}` : `执行失败 ${only}`,
+      };
+    }
     return {
       icon: kind === 'search' ? 'search' : 'command',
       text: kind === 'search' ? `已核验 ${only}` : `已执行 ${only}`,
@@ -76,6 +83,13 @@ function buildCollapsedHeadline({
   }
 
   if (visibleSteps.length > 1) {
+    const failedCount = visibleSteps.filter((s) => s.status === 'failed').length;
+    if (failedCount > 0) {
+      return {
+        icon: 'command',
+        text: `部分检查失败（${failedCount}/${visibleSteps.length} 项）`,
+      };
+    }
     const first = cleanStepLine(visibleSteps[0]!.text);
     const allSearch = visibleSteps.every((s) => classifyStepKind(s.text) === 'search');
     return {

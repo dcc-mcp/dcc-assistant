@@ -63,6 +63,15 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
   useEffect(() => () => clearTimeout(timer.current), []);
   const sourceBadge = formatSourceBadge(turn.source, currentSurface);
   const cleanUserText = stripLeadingMetadataBlocks(turn.userText ?? '');
+  const hasUserContent = Boolean(
+    cleanUserText ||
+    sourceBadge ||
+    turn.quotedText ||
+    (turn.skillChips?.length ?? 0) > 0 ||
+    (turn.dccRefs?.length ?? 0) > 0 ||
+    (turn.referenceLabels?.length ?? 0) > 0 ||
+    (turn.documents?.length ?? 0) > 0,
+  );
   const copyText = async (text: string, kind: 'reply'|'user') => {
     if (!onCopy) return;
     try { await onCopy(text); } catch { return; } // Host reports clipboard errors; never pretend copy succeeded.
@@ -79,7 +88,7 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
       )}
 
       {/* 1. User Message Card (Skin-aware tail geometry + clean RichMarkdown + Antigravity side quick-actions) */}
-      {cleanUserText && (
+      {hasUserContent && (
         <div className="group/user flex flex-col items-end gap-1.5">
           {sourceBadge && (
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2.5 py-0.5 font-mono-tabular text-[11px] font-medium text-[var(--dcc-secondary)]">
@@ -112,36 +121,38 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
           {Boolean(turn.documents?.length) && <div className="flex max-w-full flex-wrap justify-end gap-2">
             {turn.documents?.map((d) => <DocumentPreviewCard key={d.id} name={d.name} previewText={d.previewText} sizeBytes={d.sizeBytes} />)}
           </div>}
-          <div className="flex max-w-[92%] items-center justify-end gap-1.5 sm:max-w-[84%]">
-            <div className="hidden shrink-0 items-center gap-0.5 text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover/user:opacity-100 group-focus-within/user:opacity-100 sm:flex">
-              {onCopy && <button
-                type="button"
-                onClick={() => void copyText(cleanUserText, 'user')}
-                title={'复制消息'}
-                className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
-              >
-                {copiedKind === 'user' ? <Check size={11.5} /> : <Copy size={11.5} />}
-              </button>}
-              {onQuote && <button
-                type="button"
-                onClick={() => onQuote(cleanUserText.slice(0, 140))}
-                title={'引用消息'}
-                className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
-              >
-                <CornerUpLeft size={11.5} />
-              </button>}
-            </div>
+          {cleanUserText && (
+            <div className="flex max-w-[92%] items-center justify-end gap-1.5 sm:max-w-[84%]">
+              <div className="hidden shrink-0 items-center gap-0.5 text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover/user:opacity-100 group-focus-within/user:opacity-100 sm:flex">
+                {onCopy && <button
+                  type="button"
+                  onClick={() => void copyText(cleanUserText, 'user')}
+                  title={'复制消息'}
+                  className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+                >
+                  {copiedKind === 'user' ? <Check size={11.5} /> : <Copy size={11.5} />}
+                </button>}
+                {onQuote && <button
+                  type="button"
+                  onClick={() => onQuote(cleanUserText.slice(0, 140))}
+                  title={'引用消息'}
+                  className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+                >
+                  <CornerUpLeft size={11.5} />
+                </button>}
+              </div>
 
-            <div
-              style={{ borderRadius: 'var(--dcc-user-radius, 16px)' }}
-              className={`min-w-0 ${resolveUserBubbleClass(chatSkin)}`}
-            >
-              <RichMarkdown
-                content={cleanUserText}
-                variant="user"
-              />
+              <div
+                style={{ borderRadius: 'var(--dcc-user-radius, 16px)' }}
+                className={`min-w-0 ${resolveUserBubbleClass(chatSkin)}`}
+              >
+                <RichMarkdown
+                  content={cleanUserText}
+                  variant="user"
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -225,7 +236,7 @@ export function PersonalWorkbenchThread({turns, currentSurface = 'desktop', chat
   useEffect(() => {
     const el = scrollRef.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [last?.id, last?.replyMarkdown.length]);
+  }, [last?.id, last?.replyMarkdown.length, last?.errorText?.length]);
   return (
     <section className="dcc-personal-workbench" aria-label="个人助手对话" data-theme={theme} data-chat-skin={chatSkin}>
       {header}

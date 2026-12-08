@@ -89,6 +89,27 @@ const SUBSTRING_SEARCH_PAIRS: Array<{ id: string; token: string }> = MATCH_RULES
   rule.substringTokens.map((token) => ({ id: rule.id, token })),
 ).sort((a, b) => b.token.length - a.token.length);
 
+const WORD_CHAR_RE = /[a-z0-9_]/;
+
+function hasWholeTokenMatch(text: string, token: string): boolean {
+  const startsWithWord = WORD_CHAR_RE.test(token[0]!);
+  const endsWithWord = WORD_CHAR_RE.test(token[token.length - 1]!);
+  let from = 0;
+  while (from <= text.length - token.length) {
+    const idx = text.indexOf(token, from);
+    if (idx < 0) return false;
+    const before = idx > 0 ? text[idx - 1]! : '';
+    const afterIdx = idx + token.length;
+    const after = afterIdx < text.length ? text[afterIdx]! : '';
+    const beforeOk = !startsWithWord || !WORD_CHAR_RE.test(before);
+    // A trailing version suffix ("3ds max 2024", "unreal 5.4") is a valid boundary.
+    const afterOk = !endsWithWord || !WORD_CHAR_RE.test(after) || /^\d+(?:\.\d+)*/.test(text.slice(afterIdx));
+    if (beforeOk && afterOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
 export function normalizeDccKey(raw: string | null | undefined): string {
   const s = String(raw || '')
     .toLowerCase()
@@ -115,9 +136,10 @@ export function normalizeDccKey(raw: string | null | undefined): string {
     }
   }
 
-  // 3. Longest-token substring match (e.g. "Autodesk 3ds Max 2024", "SideFX Houdini 21.0", "Substance 3D Designer")
+  // 3. Longest-token substring match with whole-token boundaries, so "unity" in "community"
+  // or "max" in "maxwell" never matches, while "Autodesk 3ds Max 2024" still resolves.
   for (const { id, token } of SUBSTRING_SEARCH_PAIRS) {
-    if (s.includes(token)) {
+    if (hasWholeTokenMatch(s, token)) {
       return id;
     }
   }

@@ -251,10 +251,31 @@ const components: Components = {
       },
 };
 
-export const RichMarkdown = memo(function RichMarkdown({content, variant = 'assistant'}: {content: string; variant?: 'assistant' | 'user'}) {
-  const normalizedContent = useMemo(() => (content || '')
+// Control markers are stripped from prose only; literal examples in fenced/inline code stay intact.
+const CODE_SEGMENT_RE = /(```[\s\S]*?```)|(~~~[\s\S]*?~~~)|(`[^`\n]*`)/g;
+
+function stripProtocolMarkers(text: string): string {
+  return text
     .replace(/\[(?:AUTONOMY_DONE|AUTONOMY_TASK|MEMORY_REMEMBER):[^\]]*\]/gi, '')
-    .replace(/^\s*\[HEARTBEAT_OK\]\s*$/gim, '').trim(), [content]);
+    .replace(/^\s*\[HEARTBEAT_OK\]\s*$/gim, '');
+}
+
+function normalizeProtocolMarkers(content: string): string {
+  let result = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  CODE_SEGMENT_RE.lastIndex = 0;
+  while ((match = CODE_SEGMENT_RE.exec(content)) !== null) {
+    result += stripProtocolMarkers(content.slice(lastIndex, match.index));
+    result += match[0]; // fenced or inline code: preserve verbatim
+    lastIndex = match.index + match[0].length;
+  }
+  result += stripProtocolMarkers(content.slice(lastIndex));
+  return result.trim();
+}
+
+export const RichMarkdown = memo(function RichMarkdown({content, variant = 'assistant'}: {content: string; variant?: 'assistant' | 'user'}) {
+  const normalizedContent = useMemo(() => normalizeProtocolMarkers(content || ''), [content]);
   if (!normalizedContent) return null;
   return (
     <div className={`dcc-prose ${variant === 'user' ? 'dcc-prose-user' : ''}`}>

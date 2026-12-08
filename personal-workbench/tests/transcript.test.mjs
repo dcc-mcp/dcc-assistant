@@ -56,6 +56,71 @@ test('empty and error displays never create an agent or conversation, and native
   assert.match(issue,/Run cancelled/); assert.doesNotMatch(issue,/复制回复/);
 });
 
+test('failed inspections never display success wording (single and mixed summaries)', () => {
+  const single = paint([{...original, replyMarkdown:'', steps:[{id:'s1',status:'failed',text:'inspect scene'}]}]);
+  assert.match(single, /核验失败 inspect scene/);
+  assert.doesNotMatch(single, /已核验/);
+  const singleCommand = paint([{...original, replyMarkdown:'', steps:[{id:'s1',status:'failed',text:'run build'}]}]);
+  assert.match(singleCommand, /执行失败 run build/);
+  assert.doesNotMatch(singleCommand, /已执行/);
+  const mixed = paint([{...original, replyMarkdown:'', steps:[
+    {id:'s1',status:'done',text:'inspect scene'},
+    {id:'s2',status:'failed',text:'query assets'},
+  ]}]);
+  assert.match(mixed, /部分检查失败（1\/2 项）/);
+  assert.doesNotMatch(mixed, /已核验环境与场景/);
+  // Completed inspections keep the original success text.
+  const allDone = paint([{...original, replyMarkdown:'', steps:[{id:'s1',status:'done',text:'inspect scene'}]}]);
+  assert.match(allDone, /已核验 inspect scene/);
+});
+
+test('metadata-only or empty user text still shows documents, quotes and references', () => {
+  const markup = paint([{
+    id:'doc-only',
+    userText:'[Enabled Plugins: inspect]',
+    replyMarkdown:'',
+    source:'maya',
+    quotedText:'selection detail',
+    dccRefs:['Maya'],
+    referenceLabels:['Viewport frame'],
+    documents:[{id:'f',name:'notes.md',previewText:'Notebook preview'}],
+  }], {currentSurface:'maya'});
+  for (const text of ['Maya 当前面板','selection detail','@Maya','Viewport frame','Notebook preview']) {
+    assert.ok(markup.includes(text), text);
+  }
+  assert.doesNotMatch(markup, /Enabled Plugins/);
+  // Text bubble and text-only actions must stay hidden when there is no clean user text.
+  assert.doesNotMatch(markup, /dcc-prose-user|复制消息|引用消息/);
+});
+
+test('protocol markers in fenced and inline code stay literal; prose markers are suppressed', () => {
+  const markup = paint([{...original, replyMarkdown:
+    'Probe [AUTONOMY_TASK:demo] done.\n\n' +
+    '```js\nconst marker = "[AUTONOMY_TASK:demo]";\n```\n\n' +
+    'Use `[MEMORY_REMEMBER:keep]` here.'}]);
+  // Literal markers inside code blocks and inline code remain in the rendered text.
+  assert.ok(markup.includes('[AUTONOMY_TASK:demo]'), 'fenced code marker preserved');
+  assert.ok(markup.includes('[MEMORY_REMEMBER:keep]'), 'inline code marker preserved');
+  // The standalone prose marker is stripped.
+  assert.doesNotMatch(markup, /Probe \[AUTONOMY_TASK:demo\]/);
+});
+
+test('source aliases require whole-token boundaries without losing versioned names', () => {
+  const community = paint([{...original, source:'community'}]);
+  assert.ok(community.includes('community'));
+  assert.doesNotMatch(community, /Unity Editor/);
+  const maxwell = paint([{...original, source:'maxwell'}]);
+  assert.ok(maxwell.includes('maxwell'));
+  assert.doesNotMatch(maxwell, /3ds Max/);
+  const fullName = paint([{...original, source:'Autodesk 3ds Max 2024'}]);
+  assert.match(fullName, /3ds Max 面板同步/);
+});
+
+test('bottom-follow effect tracks error growth as well as reply and identity', async () => {
+  const src = await readFile(new URL('../src/PersonalWorkbenchThread.tsx', import.meta.url), 'utf8');
+  assert.match(src, /last\?\.id,\s*last\?\.replyMarkdown\.length,\s*last\?\.errorText\?\.length/);
+});
+
 test('all five local skins render, loading history does not require a runtime, and CSS is offline',async () => {
   for(const chatSkin of ['codex-minimal','graphite-dcc','compact-td','warm-editorial','antigravity-studio']) {
     const html=paint([original],{chatSkin,theme:'light',archiveSummary:'Archived',onLoadOlder:()=>{}});
