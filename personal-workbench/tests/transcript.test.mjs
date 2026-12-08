@@ -93,16 +93,25 @@ test('metadata-only or empty user text still shows documents, quotes and referen
   assert.doesNotMatch(markup, /dcc-prose-user|复制消息|引用消息/);
 });
 
-test('protocol markers in fenced and inline code stay literal; prose markers are suppressed', () => {
+test('protocol markers in all code forms stay literal; prose markers are suppressed', () => {
   const markup = paint([{...original, replyMarkdown:
     'Probe [AUTONOMY_TASK:demo] done.\n\n' +
     '```js\nconst marker = "[AUTONOMY_TASK:demo]";\n```\n\n' +
-    'Use `[MEMORY_REMEMBER:keep]` here.'}]);
-  // Literal markers inside code blocks and inline code remain in the rendered text.
-  assert.ok(markup.includes('[AUTONOMY_TASK:demo]'), 'fenced code marker preserved');
-  assert.ok(markup.includes('[MEMORY_REMEMBER:keep]'), 'inline code marker preserved');
-  // The standalone prose marker is stripped.
+    '````js\nconst four = "[MEMORY_REMEMBER:four]";\n````\n\n' +
+    '    const indented = "[AUTONOMY_TASK:indent]";\n\n' +
+    'Use `[MEMORY_REMEMBER:keep]` and `` `[AUTONOMY_TASK:multi]` `` here.\n\n' +
+    'Prose only [AUTONOMY_DONE:strip] here.'}]);
+  // Every literal example inside a code node is preserved, regardless of fence length,
+  // indentation, multiline inline code or escaped-backtick forms.
+  for (const marker of ['[AUTONOMY_TASK:demo]','[MEMORY_REMEMBER:four]','[AUTONOMY_TASK:indent]',
+    '[MEMORY_REMEMBER:keep]','[AUTONOMY_TASK:multi]']) {
+    assert.ok(markup.includes(marker), `code marker preserved: ${marker}`);
+  }
+  // The standalone prose marker is stripped. The parser is authoritative about what is code:
+  // a marker in any text node is stripped, a marker in any code node is preserved, so escaped
+  // backtick forms can no longer leak prose markers the way a regex preprocessor did.
   assert.doesNotMatch(markup, /Probe \[AUTONOMY_TASK:demo\]/);
+  assert.ok(!markup.includes('[AUTONOMY_DONE:strip]'), 'prose marker stripped');
 });
 
 test('source aliases require whole-token boundaries without losing versioned names', () => {
@@ -112,6 +121,9 @@ test('source aliases require whole-token boundaries without losing versioned nam
   const maxwell = paint([{...original, source:'maxwell'}]);
   assert.ok(maxwell.includes('maxwell'));
   assert.doesNotMatch(maxwell, /3ds Max/);
+  const max2well = paint([{...original, source:'max2well'}]);
+  assert.ok(max2well.includes('max2well'));
+  assert.doesNotMatch(max2well, /3ds Max/);
   const fullName = paint([{...original, source:'Autodesk 3ds Max 2024'}]);
   assert.match(fullName, /3ds Max 面板同步/);
 });

@@ -1,6 +1,7 @@
 import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { Root } from 'mdast';
 import { AlertTriangle, Info, Lightbulb, WrapText } from 'lucide-react';
 
 const SYNTAX_TOKEN_RE =
@@ -251,36 +252,41 @@ const components: Components = {
       },
 };
 
-// Control markers are stripped from prose only; literal examples in fenced/inline code stay intact.
-const CODE_SEGMENT_RE = /(```[\s\S]*?```)|(~~~[\s\S]*?~~~)|(`[^`\n]*`)/g;
+// Strip control markers from parsed prose only. Walk the MDAST and edit text nodes;
+// code, inlineCode and other node types are never touched, so literal examples inside
+// fences (any length), indented blocks and multiline inline code stay verbatim.
+const CONTROL_MARKER_RE = /\[(?:AUTONOMY_DONE|AUTONOMY_TASK|MEMORY_REMEMBER):[^\]]*\]/gi;
+const HEARTBEAT_ONLY_RE = /^\s*\[HEARTBEAT_OK\]\s*$/gm;
 
-function stripProtocolMarkers(text: string): string {
-  return text
-    .replace(/\[(?:AUTONOMY_DONE|AUTONOMY_TASK|MEMORY_REMEMBER):[^\]]*\]/gi, '')
-    .replace(/^\s*\[HEARTBEAT_OK\]\s*$/gim, '');
+interface AstNode {
+  type: string;
+  value?: string;
+  children?: AstNode[];
 }
 
-function normalizeProtocolMarkers(content: string): string {
-  let result = '';
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  CODE_SEGMENT_RE.lastIndex = 0;
-  while ((match = CODE_SEGMENT_RE.exec(content)) !== null) {
-    result += stripProtocolMarkers(content.slice(lastIndex, match.index));
-    result += match[0]; // fenced or inline code: preserve verbatim
-    lastIndex = match.index + match[0].length;
+function stripNodeMarkers(node: AstNode): void {
+  if (node.type === 'text' && node.value !== undefined) {
+    node.value = node.value
+      .replace(CONTROL_MARKER_RE, '')
+      .replace(HEARTBEAT_ONLY_RE, '');
+    return;
   }
-  result += stripProtocolMarkers(content.slice(lastIndex));
-  return result.trim();
+  if (node.children) {
+    for (const child of node.children) stripNodeMarkers(child);
+  }
 }
+
+const stripControlMarkers = () => (tree: Root): void => {
+  stripNodeMarkers(tree as unknown as AstNode);
+};
 
 export const RichMarkdown = memo(function RichMarkdown({content, variant = 'assistant'}: {content: string; variant?: 'assistant' | 'user'}) {
-  const normalizedContent = useMemo(() => normalizeProtocolMarkers(content || ''), [content]);
+  const normalizedContent = useMemo(() => (content || '').trim(), [content]);
   if (!normalizedContent) return null;
   return (
     <div className={`dcc-prose ${variant === 'user' ? 'dcc-prose-user' : ''}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, stripControlMarkers]}
         skipHtml
         urlTransform={() => ''}
         components={components}

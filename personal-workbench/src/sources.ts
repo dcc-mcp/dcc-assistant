@@ -102,8 +102,11 @@ function hasWholeTokenMatch(text: string, token: string): boolean {
     const afterIdx = idx + token.length;
     const after = afterIdx < text.length ? text[afterIdx]! : '';
     const beforeOk = !startsWithWord || !WORD_CHAR_RE.test(before);
-    // A trailing version suffix ("3ds max 2024", "unreal 5.4") is a valid boundary.
-    const afterOk = !endsWithWord || !WORD_CHAR_RE.test(after) || /^\d+(?:\.\d+)*/.test(text.slice(afterIdx));
+    // A trailing version suffix ("3ds max 2024", "unreal 5.4") is a valid boundary,
+    // but the version must itself end at a word boundary so "max2well" never matches.
+    const versionMatch = /^\d+(?:\.\d+)*/.exec(text.slice(afterIdx));
+    const versionOk = Boolean(versionMatch) && !WORD_CHAR_RE.test(text[afterIdx + versionMatch![0].length] ?? '');
+    const afterOk = !endsWithWord || !WORD_CHAR_RE.test(after) || versionOk;
     if (beforeOk && afterOk) return true;
     from = idx + 1;
   }
