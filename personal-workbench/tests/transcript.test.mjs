@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { createElement as h } from 'react';
+import { renderToStaticMarkup as render } from 'react-dom/server';
+import { PersonalWorkbenchHeader, PersonalWorkbenchThread, toPersonalTurns } from '@dcc-mcp/personal-workbench';
+
+const paint = (turns, props = {}) => render(h(PersonalWorkbenchThread, {turns, ...props}));
+const original = { id:'hello', userText:'Inspect', replyMarkdown:'## Report\n\nA **bold** result.', source:'maya-2025', timestamp:'10:15' };
+const msg = (id, role, content, context) => ({id, role, content, context});
+
+test('shared client messages project by run (even if responses are interleaved); input is untouched', () => {
+  const input = [msg('msg_run_a_user','user','Same', {app:'maya',attrs:{dcc_refs:['Maya',null],skill_chips:['inspect'],quoted_text:'selection',unrelated:'private'}}),
+    msg('msg_run_b_user','user','Same'),msg('msg_run_b_assistant','assistant','B'),msg('msg_run_a_assistant','assistant','A')];
+  const before = JSON.stringify(input), turns = toPersonalTurns(input);
+  assert.equal(turns.length,2); assert.equal(turns[0].replyMarkdown,'A'); assert.equal(turns[1].replyMarkdown,'B');
+  assert.equal(turns[0].quotedText,'selection'); assert.deepEqual(turns[0].dccRefs,['Maya']);
+  assert.ok(!JSON.stringify(turns).includes('private')); assert.equal(JSON.stringify(input),before);
+});
+
+test('unpaired messages remain visible; unrelated runs and system messages do not absorb replies', () => {
+  const turns = toPersonalTurns([msg('a','assistant','first'),msg('b','user','Question'),msg('c','assistant','Answer'),
+    msg('msg_run_new_user','user','Question 2'),msg('d','assistant','no ID'),msg('e','user','Last'),msg('f','tool','private'),msg('g','assistant','after tool')]);
+  assert.deepEqual(turns.map(t => [t.userText,t.replyMarkdown]), [[undefined,'first'],['Question','Answer'],['Question 2',''],[undefined,'no ID'],['Last',''],[undefined,'after tool']]);
+});
+
+test('retains timestamp grouping, cross-surface sources, sanitized user text, quote and folded documents', () => {
+  const markup = paint([{...original, userText:'[Enabled Plugins: inspect]\n```json\n{"foo":0}\n```\n\nVisible text', quotedText:'quoted detail', skillChips:['review'],dccRefs:['Maya'],referenceLabels:['Viewport frame'], documents:[{id:'f',name:'notes.md',previewText:'# Notebook\nLine from supplied preview'}]},
+    {...original,id:'two',source:'feishu'}, {...original,id:'three',source:'desktop',timestamp:'10:16'}],{currentSurface:'Maya'});
+  for(const text of ['Maya 当前面板','飞书同步','桌面主控台同步','quoted detail','$review','@Maya','Viewport frame','Notebook','10:16','Visible text']) assert.ok(markup.includes(text),text);
+  assert.equal(markup.match(/10:15/g).length,1); assert.doesNotMatch(markup,/Enabled Plugins|\{&quot;foo/);
+  assert.doesNotMatch(markup,/href=|<img|复制回复|引用回复/);
+});
+
+test('renders GFM/code and callout from the original renderer, without URI/HTML side effects', () => {
+  const markup=paint([{...original,replyMarkdown:'| Item | Count |\n|---|---|\n| One | 1 |\n\n```js\nconst a = 4;\n```\n\n> [!NOTE]\n> Detail\n\n![Frame](https://example.invalid/frame) [target](dcc://scene)\n\n<iframe src="https://example.invalid/not-loaded"></iframe>\n\n[HEARTBEAT_OK]'}]);
+  for(const tag of ['<table','<thead','<pre','<code','--dcc-syn-kw','[Frame]','target','NOTE','Detail']) assert.ok(markup.includes(tag),tag);
+  assert.doesNotMatch(markup,/href=|<img[\s>]|<iframe|example\.invalid|dcc:\/\/|HEARTBEAT_OK/);
+});
+
+test('activity summary reflects pending/completed state; steps-only omits notes even in supplied data', () => {
+  const data = {...original,steps:[{id:'run',status:'running',text:'inspect Scene',file:{name:'sample.ma'}},{id:'step_mem_layers',status:'done',text:'Internal queue'}],thoughtText:'Publishable note\n\nRuntime confirmed: no', thoughtDurationSec:'3.2'};
+  const live=paint([{...data,streaming:true}],{onCopy:()=>{},onQuote:()=>{}});
+  assert.match(live,/正在核验 inspect Scene/); assert.doesNotMatch(live,/Publishable note|复制回复|引用回复/);
+  const expanded=paint([data],{reasoningDisplayMode:'expanded'});
+  assert.match(expanded,/已核验 inspect Scene/); assert.match(expanded,/sample\.ma/); assert.match(expanded,/3\.2s/); assert.match(expanded,/Publishable note/); assert.doesNotMatch(expanded,/Internal queue|Runtime confirmed/);
+  assert.doesNotMatch(paint([data],{reasoningDisplayMode:'steps_only'}),/Publishable note/);
+});
+
+test('empty and error displays never create an agent or conversation, and native controls have no capability by default', () => {
+  const header=h(PersonalWorkbenchHeader,{agentDisplayName:'Demo'});
+  const empty=paint([],{header,emptyState:'No history'});
+  assert.match(empty,/No history/); assert.doesNotMatch(empty,/<article|voxy-lead|dcc-pulse/);
+  assert.equal((empty.match(/ disabled=""/g)||[]).length,5);
+  const issue=paint([{id:'fail',replyMarkdown:'',errorText:'Run cancelled.'}],{onCopy:()=>{}});
+  assert.match(issue,/Run cancelled/); assert.doesNotMatch(issue,/复制回复/);
+});
+
+test('all five local skins render, loading history does not require a runtime, and CSS is offline',async () => {
+  for(const chatSkin of ['codex-minimal','graphite-dcc','compact-td','warm-editorial','antigravity-studio']) {
+    const html=paint([original],{chatSkin,theme:'light',archiveSummary:'Archived',onLoadOlder:()=>{}});
+    assert.ok(html.includes(`data-chat-skin="${chatSkin}"`)); assert.match(html,/加载更早历史消息|Archived/);
+  }
+  const css=await readFile(new URL(import.meta.resolve('@dcc-mcp/personal-workbench/styles.css')),'utf8');
+  assert.doesNotMatch(css,/@import|url\(|:root|\bhtml\[data-/); assert.match(css,/prefers-reduced-motion/);
+});

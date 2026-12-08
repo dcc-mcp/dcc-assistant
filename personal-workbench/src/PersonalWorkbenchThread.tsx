@@ -1,0 +1,277 @@
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertCircle, Check, ChevronUp, Copy, CornerUpLeft, PanelRightOpen } from 'lucide-react';
+import { RichMarkdown } from './RichMarkdown.js';
+import { ActivityTraceDisclosure } from './ActivityTraceDisclosure.js';
+import { DocumentPreviewCard } from './DocumentPreviewCard.js';
+import { stripLeadingMetadataBlocks } from './metadata.js';
+import { formatSourceBadge } from './sources.js';
+import type { ChatSkinId, PersonalTurn, ReasoningDisplayMode } from './model.js';
+
+function resolveAssistantSurfaceClass(chatSkin: ChatSkinId): string {
+  switch (chatSkin) {
+    case 'codex-minimal':
+      return 'border-0 bg-transparent px-1 py-1';
+    case 'graphite-dcc':
+      return 'rounded-[10px] border border-[var(--dcc-card-border)] border-l-2 border-l-[var(--dcc-border-strong)] bg-[var(--dcc-card)] px-4 py-3';
+    case 'compact-td':
+      return 'rounded-[11px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-3.5 py-2.5';
+    case 'warm-editorial':
+      return 'rounded-[16px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-4 py-3.5 sm:px-5';
+    case 'antigravity-studio':
+    default:
+      return 'rounded-[16px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-4 py-3.5 sm:px-5 sm:py-4';
+  }
+}
+
+function resolveUserBubbleClass(chatSkin: ChatSkinId): string {
+  switch (chatSkin) {
+    case 'codex-minimal':
+      return 'border border-transparent bg-[var(--dcc-user)] px-4 py-2.5';
+    case 'graphite-dcc':
+      return 'border border-[var(--dcc-card-border)] bg-[var(--dcc-user)] px-3.5 py-2';
+    case 'compact-td':
+      return 'border border-[var(--dcc-card-border)] bg-[var(--dcc-user)] px-3 py-1.5';
+    case 'warm-editorial':
+    case 'antigravity-studio':
+    default:
+      return 'border border-[var(--dcc-card-border)] bg-[var(--dcc-user)] px-4 py-2.5';
+  }
+}
+export interface PersonalWorkbenchThreadProps {
+  /** Supply an immutable, authorized snapshot from one instance/agent/session only. */
+  turns: readonly PersonalTurn[];
+  currentSurface?: string;
+  chatSkin?: ChatSkinId;
+  theme?: 'dark' | 'light';
+  reasoningDisplayMode?: ReasoningDisplayMode;
+  emptyState?: ReactNode;
+  header?: ReactNode;
+  composer?: ReactNode;
+  archiveSummary?: string;
+  onLoadOlder?: () => void;
+  onCopy?: (text: string) => void | Promise<void>;
+  onQuote?: (text: string) => void;
+  onReport?: (title: string, markdown: string) => void;
+}
+
+type TurnProps = Pick<PersonalWorkbenchThreadProps, 'onCopy'|'onQuote'|'onReport'> & {
+  turn: PersonalTurn; showTimestamp: boolean; chatSkin: ChatSkinId; currentSurface: string; reasoningDisplayMode: ReasoningDisplayMode;
+};
+const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
+  const [copiedKind, setCopiedKind] = useState<'reply'|'user'|null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const sourceBadge = formatSourceBadge(turn.source, currentSurface);
+  const cleanUserText = stripLeadingMetadataBlocks(turn.userText ?? '');
+  const copyText = async (text: string, kind: 'reply'|'user') => {
+    if (!onCopy) return;
+    try { await onCopy(text); } catch { return; } // Host reports clipboard errors; never pretend copy succeeded.
+    clearTimeout(timer.current);
+    setCopiedKind(kind);
+    timer.current = setTimeout(() => setCopiedKind(null), 1400);
+  };
+  return (
+    <article className={`group ${chatSkin === 'compact-td' ? 'space-y-2' : 'space-y-3'}`}>
+      {showTimestamp && turn.timestamp && (
+        <div className="py-1 text-center font-mono-tabular text-[11px] text-[var(--dcc-muted)] select-none">
+          {turn.timestamp}
+        </div>
+      )}
+
+      {/* 1. User Message Card (Skin-aware tail geometry + clean RichMarkdown + Antigravity side quick-actions) */}
+      {cleanUserText && (
+        <div className="group/user flex flex-col items-end gap-1.5">
+          {sourceBadge && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2.5 py-0.5 font-mono-tabular text-[11px] font-medium text-[var(--dcc-secondary)]">
+              <span>{sourceBadge.label}</span>
+            </div>
+          )}
+
+          {turn.quotedText && (
+            <div className="flex max-w-[82%] items-center gap-1.5 rounded-[9px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2.5 py-1 text-[11.5px] text-[var(--dcc-muted)]">
+              <span>↳</span>
+              <span className="truncate">{turn.quotedText}</span>
+            </div>
+          )}
+
+          {((turn.skillChips?.length ?? 0) + (turn.dccRefs?.length ?? 0) + (turn.referenceLabels?.length ?? 0) > 0) && (
+            <div className="flex max-w-[86%] flex-wrap justify-end gap-1.5">
+              {turn.dccRefs?.map((label, idx) => <span key={idx} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--dcc-text)]">@{label}</span>)}
+              {turn.referenceLabels?.map((label, idx) => <span key={idx} className="rounded-[8px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2.5 py-1 text-[11.5px] text-[var(--dcc-text)]">{label}</span>)}
+              {turn.skillChips?.map((sk, idx) => (
+                <span
+                  key={idx}
+                  className="rounded-[8px] border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-2 py-0.5 font-mono-tabular text-[11px] text-[var(--dcc-secondary)]"
+                >
+                  ${sk}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {Boolean(turn.documents?.length) && <div className="flex max-w-full flex-wrap justify-end gap-2">
+            {turn.documents?.map((d) => <DocumentPreviewCard key={d.id} name={d.name} previewText={d.previewText} sizeBytes={d.sizeBytes} />)}
+          </div>}
+          <div className="flex max-w-[92%] items-center justify-end gap-1.5 sm:max-w-[84%]">
+            <div className="hidden shrink-0 items-center gap-0.5 text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover/user:opacity-100 group-focus-within/user:opacity-100 sm:flex">
+              {onCopy && <button
+                type="button"
+                onClick={() => void copyText(cleanUserText, 'user')}
+                title={'复制消息'}
+                className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+              >
+                {copiedKind === 'user' ? <Check size={11.5} /> : <Copy size={11.5} />}
+              </button>}
+              {onQuote && <button
+                type="button"
+                onClick={() => onQuote(cleanUserText.slice(0, 140))}
+                title={'引用消息'}
+                className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+              >
+                <CornerUpLeft size={11.5} />
+              </button>}
+            </div>
+
+            <div
+              style={{ borderRadius: 'var(--dcc-user-radius, 16px)' }}
+              className={`min-w-0 ${resolveUserBubbleClass(chatSkin)}`}
+            >
+              <RichMarkdown
+                content={cleanUserText}
+                variant="user"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Assistant Turn — Minimalist Default-Collapsed Activity Trace + Skin-Aware Surface */}
+      <div className="space-y-1.5">
+        <ActivityTraceDisclosure
+          thoughtText={turn.thoughtText ?? ''}
+          thoughtDurationSec={turn.thoughtDurationSec ?? ''}
+          steps={turn.steps ?? []}
+          streaming={Boolean(turn.streaming)}
+          hasReplyText={Boolean(turn.replyMarkdown)}
+          displayMode={reasoningDisplayMode}
+        />
+
+        {(Boolean(turn.replyMarkdown) || Boolean(turn.errorText)) && (
+          <div className={`min-w-0 ${resolveAssistantSurfaceClass(chatSkin)}`}>
+            {turn.replyMarkdown && (
+              <RichMarkdown content={turn.replyMarkdown} />
+            )}
+
+            {turn.errorText && (
+              <div className="mt-2 flex items-start gap-2 rounded-[10px] border border-[#ef4444]/30 bg-[#ef4444]/10 px-3 py-2 text-[12.5px] text-[#ef4444]">
+                <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                <span className="font-mono-tabular">{turn.errorText}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Quiet Action Bar */}
+        {!turn.streaming && turn.replyMarkdown && (onCopy || onQuote || onReport) && (
+          <div className="flex items-center gap-1 px-1 text-[11.5px] text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+            {onCopy && <button
+              type="button"
+              onClick={() => void copyText(turn.replyMarkdown, 'reply')}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+            >
+              {copiedKind === 'reply' ? <Check size={11.5} /> : <Copy size={11.5} />}
+              <span>{copiedKind === 'reply' ? '已复制 ✓' : '复制回复'}</span>
+            </button>}
+
+            {onQuote && <button
+              type="button"
+              onClick={() =>
+                onQuote((turn.replyMarkdown || cleanUserText).slice(0, 140))
+              }
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+            >
+              <CornerUpLeft size={11.5} />
+              <span>引用回复</span>
+            </button>}
+
+            {onReport && turn.replyMarkdown.length > 120 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const headingMatch = turn.replyMarkdown.match(/^#+\s+(.+)$/m);
+                  const reportTitle =
+                    headingMatch?.[1]?.trim() ||
+                    cleanUserText.slice(0, 26) ||
+                    '分析报告';
+                  onReport(reportTitle, turn.replyMarkdown);
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
+              >
+                <PanelRightOpen size={11.5} />
+                <span>在右侧容器展开</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});
+
+export function PersonalWorkbenchThread({turns, currentSurface = 'desktop', chatSkin = 'antigravity-studio', theme = 'dark', reasoningDisplayMode = 'minimal', emptyState, header, composer, archiveSummary, onLoadOlder, onQuote, onCopy, onReport}: PersonalWorkbenchThreadProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const last = turns.at(-1);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [last?.id, last?.replyMarkdown.length]);
+  return (
+    <section className="dcc-personal-workbench" aria-label="个人助手对话" data-theme={theme} data-chat-skin={chatSkin}>
+      {header}
+      <div
+        ref={scrollRef}
+        onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32; }}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-5 sm:py-5 lg:px-7"
+      >
+        <div
+          className={`mx-auto w-full max-w-[min(880px,97%)] xl:max-w-[940px] 2xl:max-w-[1000px] ${
+            chatSkin === 'compact-td' ? 'space-y-3.5' : 'space-y-5'
+          }`}
+        >
+          {(onLoadOlder || archiveSummary) && (
+            <div className="flex flex-col items-center gap-2 pb-1">
+              {onLoadOlder && (
+                <button
+                  type="button"
+                  onClick={onLoadOlder}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--dcc-card-border)] bg-[var(--dcc-card)] px-3.5 py-1 text-[11.5px] text-[var(--dcc-secondary)] transition-colors hover:border-[var(--dcc-border-strong)] hover:text-[var(--dcc-text)]"
+                >
+                  <ChevronUp size={13} />
+                  <span>加载更早历史消息</span>
+                </button>
+              )}
+
+              {archiveSummary && (
+                <div className="w-full rounded-[12px] border border-[var(--dcc-card-border)] bg-[var(--dcc-pane)] px-3.5 py-2 text-[11.5px] text-[var(--dcc-muted)]">
+                  <span className="font-medium text-[var(--dcc-secondary)]">
+                    近期自动归档摘要：
+                  </span>
+                  <span>{archiveSummary}</span>
+                </div>
+              )}
+            </div>
+          )}
+          {turns.length === 0 && emptyState}
+
+          {turns.map((turn, idx) => {
+            const prevTs = idx > 0 ? turns[idx - 1]?.timestamp : '';
+            const showTimestamp = idx === 0 || (Boolean(turn.timestamp) && turn.timestamp !== prevTs);
+            return <TurnItem key={turn.id} turn={turn} showTimestamp={showTimestamp} chatSkin={chatSkin} currentSurface={currentSurface} reasoningDisplayMode={reasoningDisplayMode} onCopy={onCopy} onQuote={onQuote} onReport={onReport} />;
+          })}
+        </div>
+      </div>
+      {composer}
+    </section>
+  );
+}
