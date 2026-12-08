@@ -127,6 +127,27 @@ test('protocol markers in all code forms stay literal; prose markers are suppres
   assert.match(markup, /Keep\s*<strong[^>]*>this<\/strong>/);
 });
 
+test('heartbeat cleanup preserves line structure and only strips standalone lines', () => {
+  // A standalone heartbeat after a paragraph must not eat the blank line that separates
+  // the following indented code block, and must leave that block's literal marker intact.
+  const followedByCode = paint([{...original, replyMarkdown:
+    'Paragraph text.\n[heartbeat_ok]\n\n    const hidden = "[AUTONOMY_TASK:demo]";\n\nend'}]);
+  assert.ok(!followedByCode.includes('[heartbeat_ok]'), 'standalone heartbeat stripped');
+  assert.match(followedByCode, /dcc-code-block/);
+  assert.ok(followedByCode.includes('[AUTONOMY_TASK:demo]'), 'literal code marker preserved');
+
+  // A heartbeat that shares a line with prose (here, after inline code) is not a
+  // standalone control line and must be preserved verbatim.
+  const inlineHeartbeat = paint([{...original, replyMarkdown:
+    'Use `code` [heartbeat_ok] at line end.\n\n    const x = 1;\n\nend'}]);
+  assert.ok(inlineHeartbeat.includes('[heartbeat_ok]'), 'inline heartbeat preserved');
+  assert.match(inlineHeartbeat, /dcc-code-block/);
+
+  // A heartbeat inside a fenced block is code and must never be stripped.
+  const inCode = paint([{...original, replyMarkdown:'```\n[heartbeat_ok]\n```\n\nend'}]);
+  assert.ok(inCode.includes('[heartbeat_ok]'), 'heartbeat in code preserved');
+});
+
 test('source aliases require whole-token boundaries without losing versioned names', () => {
   const community = paint([{...original, source:'community'}]);
   assert.ok(community.includes('community'));

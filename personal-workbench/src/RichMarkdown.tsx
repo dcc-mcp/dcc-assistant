@@ -259,7 +259,7 @@ const components: Components = {
 // nodes (e.g. **bold**), case variations, heartbeat lines and code of any fence length
 // are all handled by the parser rather than by brittle source regexes.
 const CONTROL_MARKER_RE = /\[(?:AUTONOMY_DONE|AUTONOMY_TASK|MEMORY_REMEMBER):[^\]]*\]/gi;
-const HEARTBEAT_LINE_RE = /^\s*\[heartbeat_ok\]\s*$/gim;
+const HEARTBEAT_TOKEN_RE = /\[heartbeat_ok\]/gi;
 
 interface SourceRange {
   start: number;
@@ -284,21 +284,40 @@ function codeRanges(tree: Root): SourceRange[] {
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 
+/** True when the absolute [start,end) span is the only non-space content on its original line. */
+function isStandaloneHeartbeat(content: string, start: number, end: number): boolean {
+  const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+  let lineEnd = content.indexOf('\n', end);
+  if (lineEnd < 0) lineEnd = content.length;
+  return content.slice(lineStart, start).trim() === '' && content.slice(end, lineEnd).trim() === '';
+}
+
 function stripControlMarkersFromSource(content: string): string {
-  const tree = parser.parse(content) as Root;
-  const ranges = codeRanges(tree);
+  const ranges = codeRanges(parser.parse(content) as Root);
+  const inCode = (pos: number) => ranges.some((r) => pos >= r.start && pos < r.end);
   let result = '';
   let cursor = 0;
-  for (const range of ranges) {
-    const prose = content.slice(cursor, range.start)
-      .replace(CONTROL_MARKER_RE, '')
-      .replace(HEARTBEAT_LINE_RE, '');
-    result += prose + content.slice(range.start, range.end);
-    cursor = range.end;
+
+  // Inline control markers: blank them in place, leaving surrounding bytes (including
+  // newlines and indentation) untouched so code-node offsets stay valid.
+  const scrubbed = content.replace(CONTROL_MARKER_RE, (match, offset: number) =>
+    inCode(offset) ? match : ' '.repeat(match.length),
+  );
+
+  // Heartbeat tokens: delete only when they are the sole content on their original line,
+  // and remove just that line's content — never the line break or surrounding indentation.
+  HEARTBEAT_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HEARTBEAT_TOKEN_RE.exec(scrubbed)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (inCode(start) || !isStandaloneHeartbeat(scrubbed, start, end)) continue;
+    const lineStart = scrubbed.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = scrubbed.indexOf('\n', end);
+    result += scrubbed.slice(cursor, lineStart);
+    cursor = lineEnd < 0 ? scrubbed.length : lineEnd + 1; // keep the newline
   }
-  result += content.slice(cursor)
-    .replace(CONTROL_MARKER_RE, '')
-    .replace(HEARTBEAT_LINE_RE, '');
+  result += scrubbed.slice(cursor);
   return result.replace(/\s+$/, '');
 }
 
