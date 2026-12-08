@@ -84,6 +84,12 @@ function buildCollapsedHeadline({
 
   if (visibleSteps.length > 1) {
     const failedCount = visibleSteps.filter((s) => s.status === 'failed').length;
+    if (failedCount === visibleSteps.length) {
+      return {
+        icon: 'command',
+        text: `全部检查失败（${failedCount}/${visibleSteps.length} 项）`,
+      };
+    }
     if (failedCount > 0) {
       return {
         icon: 'command',

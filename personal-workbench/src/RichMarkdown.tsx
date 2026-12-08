@@ -1,6 +1,8 @@
 import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import type { Root } from 'mdast';
 import { AlertTriangle, Info, Lightbulb, WrapText } from 'lucide-react';
 
@@ -252,41 +254,61 @@ const components: Components = {
       },
 };
 
-// Strip control markers from parsed prose only. Walk the MDAST and edit text nodes;
-// code, inlineCode and other node types are never touched, so literal examples inside
-// fences (any length), indented blocks and multiline inline code stay verbatim.
+// Control markers are removed from the raw source, but only outside code-node ranges
+// identified by the Markdown parser. This is format-agnostic: markers split across inline
+// nodes (e.g. **bold**), case variations, heartbeat lines and code of any fence length
+// are all handled by the parser rather than by brittle source regexes.
 const CONTROL_MARKER_RE = /\[(?:AUTONOMY_DONE|AUTONOMY_TASK|MEMORY_REMEMBER):[^\]]*\]/gi;
-const HEARTBEAT_ONLY_RE = /^\s*\[HEARTBEAT_OK\]\s*$/gm;
+const HEARTBEAT_LINE_RE = /^\s*\[heartbeat_ok\]\s*$/gim;
 
-interface AstNode {
-  type: string;
-  value?: string;
-  children?: AstNode[];
+interface SourceRange {
+  start: number;
+  end: number;
 }
 
-function stripNodeMarkers(node: AstNode): void {
-  if (node.type === 'text' && node.value !== undefined) {
-    node.value = node.value
+function codeRanges(tree: Root): SourceRange[] {
+  const ranges: SourceRange[] = [];
+  const walk = (node: { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: unknown[] }) => {
+    if (
+      (node.type === 'code' || node.type === 'inlineCode') &&
+      node.position?.start.offset !== undefined &&
+      node.position.end.offset !== undefined
+    ) {
+      ranges.push({ start: node.position.start.offset, end: node.position.end.offset });
+    }
+    for (const child of node.children ?? []) walk(child as typeof node);
+  };
+  walk(tree);
+  return ranges.sort((a, b) => a.start - b.start);
+}
+
+const parser = unified().use(remarkParse).use(remarkGfm);
+
+function stripControlMarkersFromSource(content: string): string {
+  const tree = parser.parse(content) as Root;
+  const ranges = codeRanges(tree);
+  let result = '';
+  let cursor = 0;
+  for (const range of ranges) {
+    const prose = content.slice(cursor, range.start)
       .replace(CONTROL_MARKER_RE, '')
-      .replace(HEARTBEAT_ONLY_RE, '');
-    return;
+      .replace(HEARTBEAT_LINE_RE, '');
+    result += prose + content.slice(range.start, range.end);
+    cursor = range.end;
   }
-  if (node.children) {
-    for (const child of node.children) stripNodeMarkers(child);
-  }
+  result += content.slice(cursor)
+    .replace(CONTROL_MARKER_RE, '')
+    .replace(HEARTBEAT_LINE_RE, '');
+  return result.replace(/\s+$/, '');
 }
-
-const stripControlMarkers = () => (tree: Root): void => {
-  stripNodeMarkers(tree as unknown as AstNode);
-};
 
 export const RichMarkdown = memo(function RichMarkdown({content, variant = 'assistant'}: {content: string; variant?: 'assistant' | 'user'}) {
-  const normalizedContent = useMemo(() => (content || '').trim(), [content]);
+  const normalizedContent = useMemo(() => stripControlMarkersFromSource(content || ''), [content]);
   if (!normalizedContent) return null;
   return (
     <div className={`dcc-prose ${variant === 'user' ? 'dcc-prose-user' : ''}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, stripControlMarkers]}
+        remarkPlugins={[remarkGfm]}
         skipHtml
         urlTransform={() => ''}
         components={components}

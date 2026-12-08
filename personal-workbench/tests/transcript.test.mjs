@@ -68,7 +68,14 @@ test('failed inspections never display success wording (single and mixed summari
     {id:'s2',status:'failed',text:'query assets'},
   ]}]);
   assert.match(mixed, /部分检查失败（1\/2 项）/);
-  assert.doesNotMatch(mixed, /已核验环境与场景/);
+  assert.doesNotMatch(mixed, /已核验环境与场景|全部检查失败/);
+  // Every visible inspection failed: say so explicitly, not "partial".
+  const allFailed = paint([{...original, replyMarkdown:'', steps:[
+    {id:'s1',status:'failed',text:'inspect scene'},
+    {id:'s2',status:'failed',text:'query assets'},
+  ]}]);
+  assert.match(allFailed, /全部检查失败（2\/2 项）/);
+  assert.doesNotMatch(allFailed, /部分检查失败/);
   // Completed inspections keep the original success text.
   const allDone = paint([{...original, replyMarkdown:'', steps:[{id:'s1',status:'done',text:'inspect scene'}]}]);
   assert.match(allDone, /已核验 inspect scene/);
@@ -94,24 +101,30 @@ test('metadata-only or empty user text still shows documents, quotes and referen
 });
 
 test('protocol markers in all code forms stay literal; prose markers are suppressed', () => {
+  // An indented code block at the very start must survive: markers are stripped by parsed
+  // code-node ranges, not by trimming the source first.
   const markup = paint([{...original, replyMarkdown:
+    '    const indented = "[AUTONOMY_TASK:indent]";\n\n' +
     'Probe [AUTONOMY_TASK:demo] done.\n\n' +
     '```js\nconst marker = "[AUTONOMY_TASK:demo]";\n```\n\n' +
     '````js\nconst four = "[MEMORY_REMEMBER:four]";\n````\n\n' +
-    '    const indented = "[AUTONOMY_TASK:indent]";\n\n' +
     'Use `[MEMORY_REMEMBER:keep]` and `` `[AUTONOMY_TASK:multi]` `` here.\n\n' +
-    'Prose only [AUTONOMY_DONE:strip] here.'}]);
-  // Every literal example inside a code node is preserved, regardless of fence length,
-  // indentation, multiline inline code or escaped-backtick forms.
-  for (const marker of ['[AUTONOMY_TASK:demo]','[MEMORY_REMEMBER:four]','[AUTONOMY_TASK:indent]',
+    'Prose only [AUTONOMY_DONE:strip] here.\n\n' +
+    '[heartbeat_ok]\n\n' +
+    'Task [AUTONOMY_TASK:**verify**] done. Keep **this**.'}]);
+  // Every literal example inside a code node is preserved, regardless of fence length
+  // or leading indentation.
+  for (const marker of ['[AUTONOMY_TASK:indent]','[AUTONOMY_TASK:demo]','[MEMORY_REMEMBER:four]',
     '[MEMORY_REMEMBER:keep]','[AUTONOMY_TASK:multi]']) {
     assert.ok(markup.includes(marker), `code marker preserved: ${marker}`);
   }
-  // The standalone prose marker is stripped. The parser is authoritative about what is code:
-  // a marker in any text node is stripped, a marker in any code node is preserved, so escaped
-  // backtick forms can no longer leak prose markers the way a regex preprocessor did.
+  // Prose markers are stripped: standalone, case-insensitive heartbeat, and markers whose
+  // content spans inline nodes such as **bold**.
   assert.doesNotMatch(markup, /Probe \[AUTONOMY_TASK:demo\]/);
   assert.ok(!markup.includes('[AUTONOMY_DONE:strip]'), 'prose marker stripped');
+  assert.ok(!markup.includes('[heartbeat_ok]'), 'lowercase heartbeat line stripped');
+  assert.ok(!markup.includes('AUTONOMY_TASK:**verify**'), 'cross-format marker stripped');
+  assert.match(markup, /Keep\s*<strong[^>]*>this<\/strong>/);
 });
 
 test('source aliases require whole-token boundaries without losing versioned names', () => {
