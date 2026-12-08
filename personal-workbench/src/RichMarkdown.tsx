@@ -293,31 +293,44 @@ function isStandaloneHeartbeat(content: string, start: number, end: number): boo
 }
 
 function stripControlMarkersFromSource(content: string): string {
-  const ranges = codeRanges(parser.parse(content) as Root);
-  const inCode = (pos: number) => ranges.some((r) => pos >= r.start && pos < r.end);
+  const code = codeRanges(parser.parse(content) as Root);
+  const inCode = (pos: number) => code.some((r) => pos >= r.start && pos < r.end);
+
+  // Collect deletion ranges against the original offsets, then rebuild by removing them.
+  // Replacing markers with equal-length spaces would turn them into Markdown indentation
+  // on re-parse, so deletion — not substitution — is required.
+  const deletions: SourceRange[] = [];
+
+  CONTROL_MARKER_RE.lastIndex = 0;
+  let marker: RegExpExecArray | null;
+  while ((marker = CONTROL_MARKER_RE.exec(content)) !== null) {
+    if (!inCode(marker.index)) {
+      deletions.push({ start: marker.index, end: marker.index + marker[0].length });
+    }
+  }
+
+  // A heartbeat is removed only when it is the sole content on its original line.
+  // Delete that whole line's content but keep the line break; the line is control-only.
+  HEARTBEAT_TOKEN_RE.lastIndex = 0;
+  let beat: RegExpExecArray | null;
+  while ((beat = HEARTBEAT_TOKEN_RE.exec(content)) !== null) {
+    const start = beat.index;
+    const end = start + beat[0].length;
+    if (inCode(start) || !isStandaloneHeartbeat(content, start, end)) continue;
+    const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = content.indexOf('\n', end);
+    deletions.push({ start: lineStart, end: lineEnd < 0 ? content.length : lineEnd });
+  }
+
+  deletions.sort((a, b) => a.start - b.start);
   let result = '';
   let cursor = 0;
-
-  // Inline control markers: blank them in place, leaving surrounding bytes (including
-  // newlines and indentation) untouched so code-node offsets stay valid.
-  const scrubbed = content.replace(CONTROL_MARKER_RE, (match, offset: number) =>
-    inCode(offset) ? match : ' '.repeat(match.length),
-  );
-
-  // Heartbeat tokens: delete only when they are the sole content on their original line,
-  // and remove just that line's content — never the line break or surrounding indentation.
-  HEARTBEAT_TOKEN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = HEARTBEAT_TOKEN_RE.exec(scrubbed)) !== null) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (inCode(start) || !isStandaloneHeartbeat(scrubbed, start, end)) continue;
-    const lineStart = scrubbed.lastIndexOf('\n', start - 1) + 1;
-    const lineEnd = scrubbed.indexOf('\n', end);
-    result += scrubbed.slice(cursor, lineStart);
-    cursor = lineEnd < 0 ? scrubbed.length : lineEnd + 1; // keep the newline
+  for (const range of deletions) {
+    if (range.start < cursor) continue; // overlapping (e.g. heartbeat line holding a marker)
+    result += content.slice(cursor, range.start);
+    cursor = range.end;
   }
-  result += scrubbed.slice(cursor);
+  result += content.slice(cursor);
   return result.replace(/\s+$/, '');
 }
 

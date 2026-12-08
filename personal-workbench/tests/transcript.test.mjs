@@ -148,6 +148,18 @@ test('heartbeat cleanup preserves line structure and only strips standalone line
   assert.ok(inCode.includes('[heartbeat_ok]'), 'heartbeat in code preserved');
 });
 
+test('removing a leading marker leaves following bold and headings as Markdown', () => {
+  // Markers are deleted by original offset, not replaced with spaces: blanking in place
+  // would leave indentation that reparses the following prose as an indented code block.
+  const bold = paint([{...original, replyMarkdown:'[AUTONOMY_TASK:demo] **Result**'}]);
+  assert.match(bold, /<strong[^>]*>Result<\/strong>/);
+  assert.doesNotMatch(bold, /dcc-code-block|\*\*Result\*\*/);
+  const heading = paint([{...original, replyMarkdown:'[AUTONOMY_DONE:x] # Title\n\n## Next'}]);
+  assert.match(heading, /<h1[^>]*>Title<\/h1>/);
+  assert.match(heading, /<h2[^>]*>Next<\/h2>/);
+  assert.doesNotMatch(heading, /dcc-code-block/);
+});
+
 test('source aliases require whole-token boundaries without losing versioned names', () => {
   const community = paint([{...original, source:'community'}]);
   assert.ok(community.includes('community'));
