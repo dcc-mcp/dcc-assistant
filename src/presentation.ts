@@ -107,30 +107,82 @@ function blocks(lines: string[]): {kind: Block[]; paragraph: number[]} {
   return {kind, paragraph};
 }
 
-/** Pair equal-length backtick runs left to right into non-overlapping spans within a paragraph. */
-function codeSpans(lines: string[], kind: Block[], paragraph: number[], starts: number[], hidden: Range[]): Range[] {
-  const runs: {start: number, end: number, length: number, paragraph: number}[] = [];
+type Token = {
+  start: number; end: number; tick: boolean;
+  paragraph: number; length: number; name: string; closing: boolean; key: string;
+};
+
+/**
+ * Resolve inline code spans and hidden thought ranges in one source-order walk. Code spans and
+ * tags consumed by an earlier span or hidden range are literal, so neither can suppress later
+ * real content. An unmatched opening tag fails closed to the end of the text.
+ */
+function parseTokens(lines: string[], kind: Block[], paragraph: number[], starts: number[], end: number) {
+  const tokens: Token[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (kind[i] !== 'prose') continue;
-    for (const run of lines[i].matchAll(/`+/g)) {
-      const start = starts[i] + run.index!;
-      // A backtick inside deleted thought text must not open a span on a later line.
-      if (hidden.some(h => start >= h.start && start < h.end)) continue;
-      runs.push({start, end: start + run[0].length, length: run[0].length, paragraph: paragraph[i]});
+    const line = lines[i], from = starts[i], p = paragraph[i];
+    for (const run of line.matchAll(/`+/g)) {
+      const at = run.index!, length = run[0].length;
+      // A backtick run alone on its line is a block marker, not an inline delimiter; two
+      // such lone ticks must not pair across a hidden block and protect it from the filter.
+      if (!line.slice(0, at).trim() && !line.slice(at + length).trim()) continue;
+      tokens.push({start: from + at, end: from + at + length, tick: true, paragraph: p,
+        length, name: '', closing: false, key: `${p}:${length}`});
+    }
+    for (const tag of line.matchAll(thoughtTag)) {
+      tokens.push({start: from + tag.index!, end: from + tag.index! + tag[0].length, tick: false,
+        paragraph: p, length: 0, name: tag[2].toLowerCase(), closing: !!tag[1], key: ''});
     }
   }
-  const spans: Range[] = [];
-  for (let k = 0; k < runs.length;) {
-    const open = runs[k];
-    let close = -1;
-    for (let j = k + 1; j < runs.length && runs[j].paragraph === open.paragraph; j++) {
-      if (runs[j].length === open.length) { close = j; break; }
-    }
-    if (close < 0) { k++; continue; } // unmatched backtick stays literal text
-    spans.push({start: open.start, end: runs[close].end});
-    k = close + 1;
+  tokens.sort((a, b) => a.start - b.start);
+
+  // A tick is an opening delimiter only when a matching run follows in its paragraph.
+  const later = new Set<string>(), canOpen: boolean[] = [];
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const t = tokens[i];
+    canOpen[i] = t.tick && later.has(t.key);
+    if (t.tick) later.add(t.key);
   }
-  return spans;
+
+  const spans: Range[] = [], hidden: Range[] = [], tags: Range[] = [];
+  let openTick: Token | null = null;
+  const tagStack: {name: string; start: number}[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.tick) {
+      if (tagStack.length) continue;                 // literal: deleted thought text
+      if (openTick) {
+        if (openTick.key === t.key) { spans.push({start: openTick.start, end: t.end}); openTick = null; }
+        continue;                                    // literal inside an open span
+      }
+      if (canOpen[i]) openTick = t;
+      continue;
+    }
+    if (openTick) continue;                          // literal: thought example inside code
+    if (!t.closing) {
+      tagStack.push({name: t.name, start: t.start});
+      tags.push({start: t.start, end: t.end});
+    } else if (tagStack.at(-1)?.name === t.name) {
+      const open = tagStack.pop()!;
+      hidden.push({start: open.start, end: t.end});
+      tags.push({start: t.start, end: t.end});
+    } else tags.push({start: t.start, end: t.end});  // stray closing marker
+  }
+  for (const open of tagStack) hidden.push({start: open.start, end});
+  return {spans, hidden, tags};
+}
+
+/** Keep ranges that lie fully outside the literal code spans. Both inputs are sorted. */
+function outsideCode(ranges: Range[], spans: Range[]): Range[] {
+  const kept: Range[] = [];
+  let si = 0;
+  for (const range of ranges) {
+    while (si < spans.length && spans[si].end <= range.start) si++;
+    if (si < spans.length && spans[si].start <= range.start && range.end <= spans[si].end) continue;
+    kept.push(range);
+  }
+  return kept;
 }
 
 export function publicReply(text: string): string {
@@ -141,48 +193,29 @@ export function publicReply(text: string): string {
   for (const line of lines) { starts.push(total); total += line.length + 1; }
   const {kind, paragraph} = blocks(lines);
 
-  // Thought tags are structural only in prose; pair them in source order. Tags inside a
-  // valid code span are literal examples and cancel the hidden range they would create.
-  const tags: Range[] = [], hidden: Range[] = [];
-  const stack: {name: string, start: number}[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (kind[i] !== 'prose') continue;
-    for (const token of lines[i].matchAll(thoughtTag)) {
-      const start = starts[i] + token.index!, end = start + token[0].length;
-      tags.push({start, end});
-      const name = token[2].toLowerCase();
-      if (!token[1]) stack.push({name, start});
-      else if (stack.at(-1)?.name === name) hidden.push({start: stack.pop()!.start, end});
-    }
-  }
-  for (const open of stack) hidden.push({start: open.start, end: total});
-
-  const spans = codeSpans(lines, kind, paragraph, starts, hidden);
-  const inSpan = (range: Range) => spans.some(s => range.start >= s.start && range.end <= s.end);
-  const deletions = [
-    ...hidden.filter(h => !inSpan(h)),
-    ...tags.filter(t => !inSpan(t)),
-  ].sort((a, b) => a.start - b.start);
-  const active = hidden.filter(h => !inSpan(h));
+  // Resolve literal code spans first in the source-order walk, then drop thought-tag ranges
+  // outside them; an unmatched opening tag still fails closed so nothing private is published.
+  const {spans, hidden, tags} = parseTokens(lines, kind, paragraph, starts, total);
+  const active = outsideCode(hidden, spans);
+  const deletions = [...active, ...outsideCode(tags, spans)].sort((a, b) => a.start - b.start);
 
   const output: string[] = [];
+  let di = 0, ai = 0; // monotonic cursors over the sorted deletion / hidden ranges
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], from = starts[i], to = from + line.length;
-    if (kind[i] === 'omit') continue;
-    if (kind[i] !== 'prose') {
-      if (active.some(h => h.start <= from && h.end >= to)) continue;
-      output.push(line);
-      continue;
-    }
+    while (di < deletions.length && deletions[di].end <= from) di++;
+    while (ai < active.length && active[ai].end <= from) ai++;
+    const wholeHidden = ai < active.length && active[ai].start <= from && active[ai].end >= to;
+    if (kind[i] === 'omit' || wholeHidden) continue;
+    if (kind[i] !== 'prose') { output.push(line); continue; }
     let shown = '', cursor = from;
-    for (const d of deletions) {
-      if (d.end <= from || d.start >= to) continue;
-      const s = Math.max(d.start, from), e = Math.min(d.end, to);
+    for (let j = di; j < deletions.length && deletions[j].start < to; j++) {
+      const d = deletions[j], s = Math.max(d.start, from), e = Math.min(d.end, to);
       if (s >= cursor) shown += line.slice(cursor - from, s - from);
       cursor = Math.max(cursor, e);
     }
     shown += line.slice(cursor - from);
-    if (shown || !active.some(h => h.start <= from && h.end >= to)) output.push(shown);
+    if (shown || !wholeHidden) output.push(shown);
   }
   return output.join('\n');
 }

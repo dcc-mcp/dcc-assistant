@@ -179,3 +179,40 @@ test('valid cross-line spans stay literal while thought tags outside them are re
     assert.equal(html.includes(leaked),false);
   }
 });
+test('a standalone opening tag in an inline code example cannot truncate the reply',()=>{
+  for(const example of [
+    'Use `<think>` tag to start. More text.',
+    'Use `<analysis>` tag to start. More text.',
+    'Use `<think>` and `<analysis>` tags together. End.',
+  ]) {
+    assert.equal(publicReply(example),example);
+    for(const mode of ['simple','coding']) {
+      const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:example}]});
+      assert.ok(html.includes('More text.')||html.includes('tags together. End.'));
+      assert.match(html,/&lt;think&gt;|&lt;analysis&gt;/);
+    }
+  }
+});
+test('lone backtick marker lines cannot pair across a paragraph and hide thought text',()=>{
+  const leaked='LONE_TICK_SENTINEL';
+  for(const reply of [
+    `plain\n\`\n<think>${leaked}</think>\n\``,
+    `plain\n\`<think>\`\n<think>${leaked}</think>\n\`</think>\``,
+  ]) {
+    assert.equal(publicReply(reply).includes(leaked),false);
+    for(const mode of ['simple','coding']) {
+      const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+      assert.equal(html.includes(leaked),false);
+    }
+  }
+});
+test('long streaming replies stay linear in the number of lines',()=>{
+  const line='Visible <think>x</think> tail';
+  const build=n=>Array(n).fill(line).join('\n');
+  const elapsed=n=>{const t=performance.now();publicReply(build(n));return performance.now()-t;};
+  elapsed(1000); // warm up
+  const small=elapsed(2000), large=elapsed(8000);
+  // The filter must not rescan every deletion range for every line; a 4x input increase
+  // should stay well below quadratic growth on this small absolute workload.
+  assert.ok(large<Math.max(80,small*12),`8000 lines too slow: ${large.toFixed(1)}ms (2000: ${small.toFixed(1)}ms)`);
+});
