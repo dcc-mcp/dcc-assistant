@@ -121,29 +121,36 @@ function mergeRanges(ranges: Range[]): Range[] {
 }
 
 /**
- * Resolve inline code spans first: Markdown treats their content as literal, so thought tags
- * inside a span are examples rather than structure. Runs matching a later run of the same length
- * in the same paragraph pair left to right; a lone backtick line is a block marker, not a span.
+ * Pair backtick runs in source order into non-overlapping code spans: an opening run pairs with
+ * the next equal-length run in its paragraph, and any runs between them are literal content. A
+ * run only opens a span when a closing run exists ahead, so an unmatched tick stays literal and
+ * cannot protect a later thought tag. Grouping by length and pairing each group independently
+ * would produce overlapping spans that leak hidden text.
  */
 function codeSpans(lines: string[], kind: Block[], paragraph: number[], starts: number[]): Range[] {
-  const groups = new Map<string, {start: number; end: number}[]>();
+  const runs: {start: number; end: number; length: number; paragraph: number}[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (kind[i] !== 'prose') continue;
     const line = lines[i], from = starts[i];
     for (const run of line.matchAll(/`+/g)) {
       const at = run.index!, length = run[0].length;
+      // A backtick run alone on its line is a block marker, not an inline delimiter.
       if (!line.slice(0, at).trim() && !line.slice(at + length).trim()) continue;
-      const key = `${paragraph[i]}:${length}`;
-      const group = groups.get(key) ?? [];
-      group.push({start: from + at, end: from + at + length});
-      groups.set(key, group);
+      runs.push({start: from + at, end: from + at + length, length, paragraph: paragraph[i]});
     }
   }
   const spans: Range[] = [];
-  for (const group of groups.values()) {
-    for (let i = 0; i + 1 < group.length; i += 2) spans.push({start: group[i].start, end: group[i + 1].end});
+  for (let i = 0; i < runs.length;) {
+    const open = runs[i];
+    let close = -1;
+    for (let j = i + 1; j < runs.length && runs[j].paragraph === open.paragraph; j++) {
+      if (runs[j].length === open.length) { close = j; break; }
+    }
+    if (close < 0) { i++; continue; } // unmatched backtick stays literal
+    spans.push({start: open.start, end: runs[close].end});
+    i = close + 1;                    // runs inside the span are literal; never re-pair them
   }
-  return mergeRanges(spans);
+  return spans;
 }
 
 /** Pair thought tags outside code spans; an unmatched opening tag fails closed to the end. */

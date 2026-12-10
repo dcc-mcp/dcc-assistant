@@ -248,3 +248,19 @@ test('prose leaks from the synthetic Markdown sweep stay closed',()=>{
     assert.equal(publicReply(reply).includes(leaked),false,JSON.stringify(reply));
   }
 });
+test('interleaved backtick runs cannot form overlapping spans that expose hidden text',()=>{
+  const leaked='OVERLAP_SENTINEL';
+  // Double and single tick runs alternate; grouping them by length would pair the two
+  // length-1 runs across the thought tag and protect it as if it were code.
+  const cases=[
+    `\`\` \` \`\` <think>${leaked}</think> \``,
+    `plain\n\`\` \` \`\`\n<think>${leaked}</think>\n\`<think>\``,
+  ];
+  for(const reply of cases) {
+    assert.equal(publicReply(reply).includes(leaked),false,JSON.stringify(reply));
+    for(const mode of ['simple','coding']) {
+      const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+      assert.equal(html.includes(leaked),false);
+    }
+  }
+});
