@@ -216,3 +216,35 @@ test('long streaming replies stay linear in the number of lines',()=>{
   // should stay well below quadratic growth on this small absolute workload.
   assert.ok(large<Math.max(80,small*12),`8000 lines too slow: ${large.toFixed(1)}ms (2000: ${small.toFixed(1)}ms)`);
 });
+test('nested hidden ranges with fenced content are removed before public text',()=>{
+  const reply='<think>\n```text\nHIDDEN_SENTINEL\n```\n<analysis>x</analysis>\n</think>\nPublic';
+  const out=publicReply(reply);
+  assert.equal(out.includes('HIDDEN_SENTINEL'),false);
+  assert.equal(out.trim(),'Public');
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+    assert.equal(html.includes('HIDDEN_SENTINEL'),false);
+    assert.ok(html.includes('Public'));
+  }
+});
+test('backticks in deleted text cannot form spans that resurface hidden prose',()=>{
+  const leaked='DELETED_SPAN_SENTINEL';
+  const reply=`<think>\n\`</think>\`\n<think>${leaked}</think>\n\`<think>\``;
+  assert.equal(publicReply(reply).includes(leaked),false);
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+    assert.equal(html.includes(leaked),false);
+  }
+});
+test('prose leaks from the synthetic Markdown sweep stay closed',()=>{
+  const leaked='SENTINEL';
+  const cases=[
+    `<think>\n\`</think>\`\n<think>${leaked}</think>\n\`<think>\``,
+    `plain\n\`\n<think>${leaked}</think>\n\``,
+  ];
+  for(const reply of cases) {
+    // Legitimate cross-line spans are allowed only when an opening and closing run of equal
+    // length exist in the same paragraph outside deleted text; these cases have no such pair.
+    assert.equal(publicReply(reply).includes(leaked),false,JSON.stringify(reply));
+  }
+});
