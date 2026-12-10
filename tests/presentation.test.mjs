@@ -134,3 +134,48 @@ test('pending details omitted by the host fall back to persisted details; explic
   assert.equal(cleared.includes(summary),false);
   assert.ok(cleared.includes('未提供公开活动'));
 });
+test('a heading ends the paragraph so an unmatched backtick cannot hide later tags',()=>{
+  const leaked='HEADING_SPAN_SENTINEL';
+  const reply=`A \` unmatched\n# Public heading\n<think>${leaked}</think> \``;
+  const out=publicReply(reply);
+  assert.equal(out.includes(leaked),false);
+  assert.ok(out.includes('# Public heading'));
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+    assert.equal(html.includes(leaked),false);
+    assert.ok(html.includes('Public heading'));
+  }
+});
+test('backticks inside deleted thought text never open a span on a later line',()=>{
+  const leaked='DELETED_TICK_SENTINEL';
+  const reply=`<think>\`private</think>\n<think>${leaked}</think>\``;
+  assert.equal(publicReply(reply).includes(leaked),false);
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+    assert.equal(html.includes(leaked),false);
+  }
+});
+test('every line of a consecutive indented code block keeps its literal examples',()=>{
+  const example='Example:\n\n    first\n    <think>literal</think>\n    last';
+  assert.equal(publicReply(example),example);
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:example}]});
+    assert.match(html,/&lt;think&gt;literal&lt;\/think&gt;/);
+    assert.match(html,/first\s+&lt;think&gt;/);
+    assert.match(html,/&lt;\/think&gt;\s+last/);
+  }
+});
+test('valid cross-line spans stay literal while thought tags outside them are removed',()=>{
+  const example='Try `first\n<think>literal XML</think>\nlast`.';
+  assert.equal(publicReply(example),example);
+  const leaked='SPAN_OUTSIDE_SENTINEL';
+  const reply=`Try \`first\n<think>literal XML</think>\nlast\`. Then <think>${leaked}</think> done`;
+  const out=publicReply(reply);
+  assert.ok(out.includes('<think>literal XML</think>'));
+  assert.equal(out.includes(leaked),false);
+  for(const mode of ['simple','coding']) {
+    const html=render({...props,mode,messages:[{id:'m',role:'assistant',content:reply}]});
+    assert.match(html,/&lt;think&gt;literal XML&lt;\/think&gt;/);
+    assert.equal(html.includes(leaked),false);
+  }
+});

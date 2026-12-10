@@ -49,95 +49,140 @@ export function publicNotice(value: unknown): HostNotice | undefined {
 // instead of interpreting them as authorization to expose tools, model state, or raw JSON.
 const thoughtTag = /<(\/?)(think|thinking|analysis|reasoning)\b[^>]*>/gi;
 const indentedCode = /^(?: {4}|\t)/;
-const fenceOpen = /^ {0,3}(`{3,}|~{3,})/;
+const fenceStart = /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/;
+const fenceEnd = /^ {0,3}(`{3,}|~{3,})\s*$/;
+const atxHeading = /^ {0,3}#{1,6}(?:\s|$)/;
+const hiddenFence = /^(?:auroraview-[\w-]+|dcc-plan|cuemesh-[\w-]+|think|thinking|reasoning|analysis|chain-of-thought)$/i;
 
-/** Markdown treats an unmatched backtick as literal text, so only open a span when it can close. */
-function hasClosingRun(lines: string[], lineIndex: number, from: number, length: number): boolean {
-  for (let i = lineIndex; i < lines.length; i++) {
-    // A blank line, indented block or fence ends the paragraph and cannot host a closing run.
-    if (i > lineIndex && (!lines[i].trim() || indentedCode.test(lines[i]) || fenceOpen.test(lines[i]))) return false;
-    for (const run of lines[i].slice(i === lineIndex ? from : 0).matchAll(/`+/g)) {
-      if (run[0].length === length) return true;
+type Range = {start: number; end: number};
+type Block = 'omit' | 'verbatim' | 'blank' | 'prose';
+
+/**
+ * Classify lines into Markdown blocks. Fences and four-space indented blocks are literal;
+ * headings, blank lines and block starts delimit paragraphs so an inline span cannot cross them.
+ * A run of indented lines stays one code block until a non-indented line arrives.
+ */
+function blocks(lines: string[]): {kind: Block[]; paragraph: number[]} {
+  const kind: Block[] = [], paragraph: number[] = [];
+  let fence: {char: string, length: number, omit: boolean} | null = null;
+  let indented = false, blank = true, next = true, id = -1;
+  for (const line of lines) {
+    if (fence) {
+      kind.push(fence.omit ? 'omit' : 'verbatim');
+      paragraph.push(-1);
+      const close = fenceEnd.exec(line);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
+        fence = null; blank = true; next = true;
+      }
+      continue;
+    }
+    const open = fenceStart.exec(line);
+    if (open) {
+      const omit = hiddenFence.test(open[2]);
+      fence = {char: open[1][0], length: open[1].length, omit};
+      kind.push(omit ? 'omit' : 'verbatim');
+      paragraph.push(-1);
+      indented = false; blank = false; next = true;
+      continue;
+    }
+    if (indentedCode.test(line) && (blank || indented)) {
+      kind.push('verbatim');
+      paragraph.push(-1);
+      indented = true; blank = false; next = true;
+      continue;
+    }
+    indented = false;
+    if (!line.trim()) {
+      kind.push('blank');
+      paragraph.push(-1);
+      blank = true; next = true;
+      continue;
+    }
+    if (next) { id++; next = false; }
+    kind.push('prose');
+    paragraph.push(id);
+    blank = false;
+    if (atxHeading.test(line)) next = true;
+  }
+  return {kind, paragraph};
+}
+
+/** Pair equal-length backtick runs left to right into non-overlapping spans within a paragraph. */
+function codeSpans(lines: string[], kind: Block[], paragraph: number[], starts: number[], hidden: Range[]): Range[] {
+  const runs: {start: number, end: number, length: number, paragraph: number}[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (kind[i] !== 'prose') continue;
+    for (const run of lines[i].matchAll(/`+/g)) {
+      const start = starts[i] + run.index!;
+      // A backtick inside deleted thought text must not open a span on a later line.
+      if (hidden.some(h => start >= h.start && start < h.end)) continue;
+      runs.push({start, end: start + run[0].length, length: run[0].length, paragraph: paragraph[i]});
     }
   }
-  return false;
+  const spans: Range[] = [];
+  for (let k = 0; k < runs.length;) {
+    const open = runs[k];
+    let close = -1;
+    for (let j = k + 1; j < runs.length && runs[j].paragraph === open.paragraph; j++) {
+      if (runs[j].length === open.length) { close = j; break; }
+    }
+    if (close < 0) { k++; continue; } // unmatched backtick stays literal text
+    spans.push({start: open.start, end: runs[close].end});
+    k = close + 1;
+  }
+  return spans;
 }
 
 export function publicReply(text: string): string {
   if (typeof text !== 'string') return '';
   const lines = text.replaceAll('\r\n', '\n').split('\n');
+  const starts: number[] = [];
+  let total = 0;
+  for (const line of lines) { starts.push(total); total += line.length + 1; }
+  const {kind, paragraph} = blocks(lines);
+
+  // Thought tags are structural only in prose; pair them in source order. Tags inside a
+  // valid code span are literal examples and cancel the hidden range they would create.
+  const tags: Range[] = [], hidden: Range[] = [];
+  const stack: {name: string, start: number}[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (kind[i] !== 'prose') continue;
+    for (const token of lines[i].matchAll(thoughtTag)) {
+      const start = starts[i] + token.index!, end = start + token[0].length;
+      tags.push({start, end});
+      const name = token[2].toLowerCase();
+      if (!token[1]) stack.push({name, start});
+      else if (stack.at(-1)?.name === name) hidden.push({start: stack.pop()!.start, end});
+    }
+  }
+  for (const open of stack) hidden.push({start: open.start, end: total});
+
+  const spans = codeSpans(lines, kind, paragraph, starts, hidden);
+  const inSpan = (range: Range) => spans.some(s => range.start >= s.start && range.end <= s.end);
+  const deletions = [
+    ...hidden.filter(h => !inSpan(h)),
+    ...tags.filter(t => !inSpan(t)),
+  ].sort((a, b) => a.start - b.start);
+  const active = hidden.filter(h => !inSpan(h));
+
   const output: string[] = [];
-  let fence = '', omit = false;
-  let inlineTicks = 0;       // length of an open inline code span, spanning lines within a paragraph
-  const hidden: string[] = [];
-  let afterBlank = true;     // an indented code block can only start at a block boundary
-  for (let lineNumber = 0; lineNumber < lines.length; lineNumber++) {
-    const line = lines[lineNumber];
-    if (fence) {
-      if (!omit) output.push(line);
-      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) { fence = ''; omit = false; }
-      continue;
-    }
-    // Fences are block-level and interrupt any open paragraph or inline span.
-    const open = !hidden.length && /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/.exec(line);
-    if (open) {
-      fence = open[1];
-      omit = /^(?:auroraview-[\w-]+|dcc-plan|cuemesh-[\w-]+|think|thinking|reasoning|analysis|chain-of-thought)$/i.test(open[2]);
-      inlineTicks = 0;
-      if (!omit) output.push(line);
-      afterBlank = false;
-      continue;
-    }
-    if (!line.trim()) {
-      inlineTicks = 0; // a paragraph boundary ends an inline span
-      afterBlank = true;
-      if (!hidden.length) output.push(line);
-      continue;
-    }
-    // Four-space indentation is a code block only at a block start; a lazy paragraph
-    // continuation stays prose, so its examples cannot smuggle thought tags through.
-    if (afterBlank && !hidden.length && !inlineTicks && indentedCode.test(line)) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], from = starts[i], to = from + line.length;
+    if (kind[i] === 'omit') continue;
+    if (kind[i] !== 'prose') {
+      if (active.some(h => h.start <= from && h.end >= to)) continue;
       output.push(line);
-      afterBlank = false;
       continue;
     }
-    afterBlank = false;
-    if (hidden.length) inlineTicks = 0;
-
-    // Pair backtick runs left to right into non-overlapping spans; runs of a different
-    // length inside an open span are literal content. Spans may cross lines, matching
-    // Markdown inline code, so examples survive while unmatched ticks stay harmless.
-    const literal: [number, number][] = [];
-    if (!hidden.length) {
-      let start = inlineTicks ? 0 : -1;
-      for (const run of line.matchAll(/`+/g)) {
-        const at = run.index!, length = run[0].length;
-        if (inlineTicks) {
-          if (length === inlineTicks) {
-            literal.push([start, at + length]);
-            inlineTicks = 0;
-            start = -1;
-          }
-        } else if (hasClosingRun(lines, lineNumber, at + length, length)) {
-          inlineTicks = length; start = at;
-        }
-      }
-      if (inlineTicks && start >= 0) literal.push([start, line.length]);
+    let shown = '', cursor = from;
+    for (const d of deletions) {
+      if (d.end <= from || d.start >= to) continue;
+      const s = Math.max(d.start, from), e = Math.min(d.end, to);
+      if (s >= cursor) shown += line.slice(cursor - from, s - from);
+      cursor = Math.max(cursor, e);
     }
-
-    let shown = '', from = 0;
-    for (const token of line.matchAll(thoughtTag)) {
-      const at = token.index!, value = token[0];
-      if (!hidden.length) shown += line.slice(from, at);
-      if (!hidden.length && literal.some(([s, e]) => at >= s && at < e)) shown += value;
-      else if (token[1] === '/') {
-        if (hidden.at(-1) === token[2].toLowerCase()) hidden.pop();
-      } else hidden.push(token[2].toLowerCase());
-      from = at + value.length;
-    }
-    if (!hidden.length) shown += line.slice(from);
-    if (shown || !hidden.length) output.push(shown);
+    shown += line.slice(cursor - from);
+    if (shown || !active.some(h => h.start <= from && h.end >= to)) output.push(shown);
   }
   return output.join('\n');
 }
