@@ -3,6 +3,37 @@ import { Assistant } from './Assistant.js';
 import type { AssistantClient } from './client.js';
 export type { AssistantClient, ViewState, Agent, Session, Message } from './client.js';
 export type { PublicDetail, HostNotice, ConversationMode } from './presentation.js';
+export {
+  AgentNumberScrubber,
+  AgentVectorInput,
+  AgentSceneOutliner,
+  AgentSlideOutlineCard,
+  AgentDocumentPatchCard,
+} from './agent-ui/dcc-office-primitives.js';
+export type {
+  AgentNumberScrubberProps,
+  AgentVectorInputProps,
+  AgentSceneNode,
+  AgentSceneOutlinerProps,
+  AgentSlideOutlineItem,
+  AgentSlideOutlineCardProps,
+  AgentDocumentPatchCardProps,
+} from './agent-ui/dcc-office-primitives.js';
+export { buildStrictRoutingDirectives } from './routing-directives.js';
+export type {
+  DccMentionTarget,
+  ThreadMentionRef,
+  StrictRoutingInput,
+  StrictRoutingResult,
+} from './routing-directives.js';
+export {
+  VIEWPORT_MIN_ZOOM,
+  VIEWPORT_MAX_ZOOM,
+  clampViewportZoom,
+  toNormalizedViewportCoords,
+  applyThemeInstant,
+} from './viewport-input.js';
+export type { DccRemoteInputEvent, ViewportRectLike } from './viewport-input.js';
 export function mountAssistant(container: Element, client?: AssistantClient) {
   const root = createRoot(container);
   root.render(<Assistant client={client} />);
