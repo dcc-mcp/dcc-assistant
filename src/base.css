@@ -3,3 +3,5 @@ html, body, #root { margin: 0; height: 100%; display: flex; flex-direction: colu
 *, *::before, *::after { box-sizing: border-box; }
 button, input, textarea { color: inherit; font: inherit; background: transparent; border: 0; }
 h2, p { margin: 0; } button { text-align: inherit; }
+/* Single-frame transition suppression for zero-lag theme switching */
+.dcc-theme-switching *, .dcc-theme-switching *::before, .dcc-theme-switching *::after { transition: none !important; animation: none !important; }
