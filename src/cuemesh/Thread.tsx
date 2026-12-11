@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useAui } from '@assistant-ui/react';
 import { AgentThread, type AgentPendingTurn } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
+import type { ConversationMode } from '../presentation.js';
 type ChatDraft = { prompt: string };
 
 export type PendingTurn = AgentPendingTurn;
@@ -25,8 +26,9 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
   return null;
 }
 
-export default function CueMeshThread({ messages, pending, enabled, inputEnabled, canCancel, onSend, onCancel, controls, targets, skills, draft, onDraftApplied,
-  emptyLabel, emptyAvatar, agentActionMessageId, subagentMessageIds, generatedSkillIds, renderAssistantExtension, activity }: {
+export default function CueMeshThread({ mode, messages, pending, enabled, inputEnabled, canCancel, onSend, onCancel, controls, targets, skills, draft, onDraftApplied,
+  emptyLabel, emptyAvatar, renderAssistantExtension, activity }: {
+  mode: ConversationMode;
   messages: Message[];
   pending?: PendingTurn;
   enabled: boolean;
@@ -41,50 +43,26 @@ export default function CueMeshThread({ messages, pending, enabled, inputEnabled
   onDraftApplied: (draft: ChatDraft) => void;
   emptyLabel: string;
   emptyAvatar: ReactNode;
-  agentActionMessageId?: string;
-  subagentMessageIds?: ReadonlySet<string>;
-  generatedSkillIds: ReadonlyMap<string, unknown>;
   renderAssistantExtension?: (messageId: string) => ReactNode;
   activity?: ReactNode;
 }) {
-  const [waitingLong, setWaitingLong] = useState(false);
-  const pendingKey = pending?.key;
-  const hasReply = !!pending?.text;
-  useEffect(() => {
-    setWaitingLong(false);
-    if (!pendingKey || hasReply) return;
-    const timer = window.setTimeout(() => setWaitingLong(true), 30_000);
-    return () => window.clearTimeout(timer);
-  }, [pendingKey, hasReply]);
   const placeholder = targets && skills ? '描述任务，输入 @ 选择实例或 $ 选择 Skill…'
     : targets ? '描述任务，或输入 @ 选择 DCC 实例…'
       : skills ? '描述任务，或输入 $ 选择 Skill…' : '描述任务…';
-  const display = useMemo(() => messages.map((message) => ({
-    ...message,
+  const display = useMemo(() => messages.map(message => ({
+    id: message.id, role: message.role, content: message.content, publicDetails: message.publicDetails,
     source: message.context?.kind === 'dcc' && typeof message.context.attrs?.display_id === 'string'
       ? message.context.attrs.display_id : message.context?.app,
-    content: message.role === 'assistant'
-      ? visibleReply(message.content, message.id === agentActionMessageId, generatedSkillIds.has(message.id), subagentMessageIds?.has(message.id)) : message.content,
-  })), [messages, agentActionMessageId, generatedSkillIds, subagentMessageIds]);
+  })), [messages]);
 
-  return <AgentThread messages={display} pending={pending && { ...pending, text: visibleReply(pending.text) }}
+  return <AgentThread mode={mode} messages={display} pending={pending}
     enabled={enabled} inputEnabled={inputEnabled} onSend={onSend} onCancel={canCancel ? onCancel : undefined}
     controls={<>{draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}{controls}</>}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,
-      waiting: waitingLong ? '暂未收到回复，Agent 可能仍在执行；可随时停止。' : labels.waiting }}
+      waiting: '正在回复', latest: '回到最新消息' }}
     renderAssistantExtension={renderAssistantExtension} status={activity}
     emptyState={<div className="cm-empty">
       <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>
       <h2>{emptyLabel}</h2>
     </div>} />;
-}
-
-function visibleReply(text: string, hasAgentAction = false, hasSkill = false, hasSubagents = false) {
-  const markers = [
-    text.indexOf('```dcc-plan'),
-    hasAgentAction ? text.search(/^```(?:cuemesh-agent|cuemesh-handoff)\b/m) : -1,
-    hasSkill ? text.search(/^```cuemesh-skill\b/m) : -1,
-    hasSubagents ? text.search(/^```cuemesh-subagents\b/m) : -1,
-  ].filter((marker) => marker >= 0);
-  return markers.length ? text.slice(0, Math.min(...markers)).trim() : text;
 }

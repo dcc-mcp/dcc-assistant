@@ -402,3 +402,28 @@
 }
 .cm-handoff-options select:hover,
 .cm-handoff-options select:focus-visible { background: #232326; }
+
+/* Shared workspace actions live above the panes, so a mode does not hide on the history tab. */
+.av-workspace-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; padding: .25rem .75rem; border-bottom: 1px solid var(--cm-edge); background: var(--cm-panel); }
+.cm-workbench[data-compact="true"] .av-agent-navigation { flex: 1 1 auto; padding: 0; border: 0; }
+.cm-mode-picker { display: flex; align-items: center; gap: .45rem; color: var(--cm-muted); font-size: .75rem; }
+.cm-mode-picker select { min-height: 2.5rem; border: 1px solid var(--cm-edge); border-radius: .45rem; padding-inline: .55rem; font: inherit; }
+.cm-mode-picker select:hover { border-color: var(--cm-muted); }
+.cm-sidebar-toolbar { gap: .3rem; }
+.cm-sidebar-toolbar .cm-history-search { flex: 1; min-width: 0; margin: 0; }
+.cm-history-search:focus-within { outline: 2px solid var(--cm-accent); outline-offset: 1px; }
+.cm-history-search input { width: 100%; min-height: 2rem; }
+.cm-workbench .cm-chat-header { justify-content: space-between; padding: .6rem 1rem; min-height: 3.2rem; }
+.cm-chat-header .cm-conversation-identity { justify-content: start; margin: 0; }
+.cm-chat-header .cm-chat-heading { align-items: start; }
+/* Bound host notices so a long announcement cannot push the composer off a narrow window. */
+.cm-notice-region { flex: none; max-height: 7rem; overflow-y: auto; overscroll-behavior: contain; }
+.cm-notice-region .cm-chat-error { overflow-wrap: anywhere; }
+.cm-notice { color: var(--cm-text); border-inline-start: 2px solid var(--cm-accent); padding: .5rem .65rem; overflow-wrap: anywhere; }
+.av-run-status, .av-public-unavailable { display: flex; align-items: center; gap: .5rem; margin: .4rem 0; color: var(--cm-muted); font-size: .75rem; }
+.av-public-summary { border-inline-start: 2px solid var(--cm-edge); padding-inline-start: .55rem; color: var(--cm-text); overflow-wrap: anywhere; }
+.av-run-pulse { display: inline-block; flex: none; width: .45rem; height: .45rem; border-radius: 50%; background: var(--cm-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .av-run-pulse { animation: av-run-breathe 1.4s ease-in-out infinite alternate; }
+  @keyframes av-run-breathe { from { opacity: .35; } to { opacity: 1; } }
+}

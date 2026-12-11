@@ -4,6 +4,12 @@ The shared web conversation surface for DCC-MCP Desktop and embedded DCC panels.
 
 The static entry deliberately starts **disconnected**. No agent, session, assistant response, endpoint, or active DCC instance is invented. A normal browser can display the workspace and narrow-panel navigation; sending requires an explicitly bound host client.
 
+## Conversation display
+
+**简洁 / Simple** is the default. It shows the user’s own messages, the visible answer as it arrives, and a small indicator only while a run is pending. **编码 / Coding** adds provider-published summaries, tool names, commands/exit codes and diffs. It does not reveal private reasoning, raw arguments, tool output or authorization state. Change the display with **对话模式** in the toolbar; drafts, history, connection, stop and approvals belong to the same session in both modes.
+
+Only the presentation preference (`dcc-assistant:conversation-mode:v1`, `simple` or `coding`) is stored in the owning browser origin. Storage-denied hosts can still switch modes in memory. See the [control inventory, host contract and test boundaries](docs/conversation-display.md).
+
 ## Build and verify
 
 Use Node 24.11.1 and npm. From a fresh checkout:

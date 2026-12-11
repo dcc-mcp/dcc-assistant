@@ -258,7 +258,7 @@
   .av-agent-mention-button { justify-self: start; }
   .av-agent-send { grid-column: 1; justify-self: end; }
 }
-.av-agent-workspace[data-compact="true"] > .av-agent-navigation {
+.av-agent-workspace[data-compact="true"] .av-agent-navigation {
   display: flex;
   gap: .3rem;
   padding: .45rem .65rem;

@@ -1,5 +1,5 @@
 import { MessageSquare, Pin, Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Agent, Session } from '../client.js';
 
 const timestamp = new Intl.DateTimeFormat('zh-CN', {month: 'short', day: 'numeric'});
@@ -9,23 +9,25 @@ export default function WorkspaceSidebar({mainAgent, sessions, sessionId, locked
   mainAgent?: Agent; sessions: readonly Session[]; sessionId?: string; locked: boolean;
   onSession: (id: string) => void; onNew?: () => void;
 }) {
-  const [searchOpen, setSearchOpen] = useState(false);
   const [query, onSearch] = useState('');
   const term = query.trim().toLowerCase();
-  const visibleSessions = sessions.filter((session) => (!mainAgent || session.agent_id === mainAgent.id)
-    && (!term || [session.title, session.id].some((part) => part?.toLowerCase().includes(term))));
+  const visibleSessions = useMemo(() => {
+    const seen = new Set<string>();
+    return sessions.filter(session => {
+      if (session.agent_id !== mainAgent?.id || seen.has(session.id)) return false;
+      if (term && ![session.title, session.id].some(value => value?.toLowerCase().includes(term))) return false;
+      seen.add(session.id);
+      return true;
+    });
+  }, [sessions, mainAgent?.id, term]);
   return <aside className="cm-history" aria-label="Agent 侧栏">
     <header className="cm-sidebar-toolbar" aria-label="会话操作">
-      <button type="button" className="cm-icon cm-sidebar-search-toggle" aria-label="搜索 Agent 或会话"
-        aria-expanded={searchOpen || !!query} aria-controls="cm-sidebar-search"
-        onClick={() => setSearchOpen((open) => !open)}><Search size={16} /></button>
+      <label className="cm-history-search"><Search size={14} aria-hidden="true" />
+        <input aria-label="搜索会话" placeholder="搜索会话" value={query} onChange={event => onSearch(event.target.value)} />
+      </label>
       <button type="button" className="cm-icon cm-new-chat" aria-label="新对话" title="新对话"
         disabled={locked || !mainAgent || !onNew} onClick={onNew}><Plus size={17} /></button>
     </header>
-    {(searchOpen || query) && <label className="cm-history-search" id="cm-sidebar-search"><Search size={14} />
-      <input autoFocus aria-label="搜索 Agent 或会话" placeholder="搜索 Agent 或会话" value={query}
-        onChange={(event) => onSearch(event.target.value)} />
-    </label>}
     <div className="cm-sidebar-scroll">
       {mainAgent && <nav className="cm-primary-agent" aria-label="主 Agent">
         <div className="cm-main-agent" data-main-agent="true">

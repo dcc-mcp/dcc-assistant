@@ -119,3 +119,15 @@ test("conversation CSS keeps a centered readable line length", async () => {
   assert.match(css, /container-type:\s*inline-size/);
   assert.match(css, /av-agent-activity-status\[data-status="running"\]/);
 });
+
+test("host notices are height-bounded and scrollable so the composer stays reachable", async () => {
+  const css = await readFile(new URL("../src/cuemesh/workbench.css", import.meta.url), "utf8");
+  const region = css.match(/\.cm-notice-region\s*\{([^}]*)\}/u);
+  assert.ok(region, "notice region must be styled");
+  assert.match(region[1], /max-height:\s*7rem/u);
+  assert.match(region[1], /overflow-y:\s*auto/u);
+  assert.match(css, /\.cm-notice-region\s+\.cm-chat-error\s*\{[^}]*overflow-wrap:\s*anywhere/u);
+  const assistant = await readFile(new URL("../src/Assistant.tsx", import.meta.url), "utf8");
+  assert.match(assistant, /className="cm-notice-region"/u);
+  assert.match(assistant, /tabIndex=\{0\}/u);
+});

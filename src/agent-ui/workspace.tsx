@@ -19,6 +19,8 @@ const presets: Record<AgentWorkspacePreset, AgentWorkspaceLayout> = {
 
 export interface AgentWorkspaceProps {
   history?: ReactNode;
+  toolbar?: ReactNode;
+  notices?: ReactNode;
   children: ReactNode;
   preview?: ReactNode;
   previewVisible?: boolean;
@@ -45,7 +47,7 @@ function loadLayout(key: string | undefined, panelIds: string[]): Layout | undef
 }
 
 export function AgentWorkspace({
-  history, children, preview, previewVisible = true, className, labels, resizeLabels,
+  history, toolbar, notices, children, preview, previewVisible = true, className, labels, resizeLabels,
   selectedPanel, onPanelChange, preset = "desktop", layout, layoutKey,
 }: AgentWorkspaceProps) {
   const [active, setActive] = useState<AgentWorkspacePanel>("conversation");
@@ -83,11 +85,15 @@ export function AgentWorkspace({
   }, [compactBelow]);
 
   return <div ref={root} className={`av-agent-workspace ${className ?? ""}`} data-compact={compact}>
-    {buttons.length > 1 && <nav className="av-agent-navigation" aria-label={labels?.conversation ?? "Conversation panels"}>
+    <header className="av-workspace-toolbar">
+    {compact && buttons.length > 1 && <nav className="av-agent-navigation" aria-label="工作区面板">
       {buttons.map(([key, label]) => <button type="button" key={key}
         aria-controls={`${id}-${key}`} aria-pressed={panel === key}
         onClick={() => { setActive(key); onPanelChange?.(key); }}>{label}</button>)}
     </nav>}
+    {toolbar}
+    </header>
+    {notices}
     <Group className="av-agent-panels" orientation="horizontal" disabled={compact} resizePreviewMode="separator"
       defaultLayout={savedLayout}
       onLayoutChanged={(sizes, { isUserInteraction }) => {
