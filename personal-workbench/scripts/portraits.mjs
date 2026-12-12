@@ -50,3 +50,9 @@ shared.walkRules(rule => {
 });
 shared.walkAtRules(at => { if (!at.nodes?.length || at.name === 'keyframes') at.remove(); });
 await appendFile('dist/styles.css', '\n' + scoped + '\n' + shared.toString() + '\n' + panel);
+
+// The scoped stylesheet replaces the source-only CSS import in the published types.
+const personaTypes = 'dist/src/conversation/Persona.d.ts';
+const declaration = await readFile(personaTypes, 'utf8');
+await writeFile(personaTypes, declaration.replace(/^import ['"]\.\/persona\.css['"];\r?\n/m, ''));
+await writeFile('dist/styles.css.d.ts', 'export {};\n');

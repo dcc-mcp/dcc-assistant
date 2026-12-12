@@ -13,7 +13,10 @@
       "types": "./dist/personal-workbench/src/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./styles.css": "./dist/styles.css"
+    "./styles.css": {
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    }
   },
   "files": [
     "dist/index.js",
@@ -28,6 +31,7 @@
     "dist/src/presentation.d.ts",
     "dist/src/agent-ui/activity-model.d.ts",
     "dist/styles.css",
+    "dist/styles.css.d.ts",
     "LICENSE",
     "NOTICE",
     "TRADEMARKS.md",
@@ -56,7 +60,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && tailwindcss -c tailwind.config.cjs -i ./src/styles.css -o ./dist/styles.css --minify && node scripts/portraits.mjs",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && tsc --noEmit --strict --module NodeNext --target ES2022 --noUncheckedSideEffectImports tests/consumer.mts && node --test tests/*.test.mjs",
     "test:browser": "npm run build && node tests/browser.mjs"
   }
 }
