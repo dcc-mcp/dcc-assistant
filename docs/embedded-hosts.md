@@ -11,10 +11,14 @@ const unmount = mountHostAssistant(container, instanceId, {
   read: readApprovedSnapshot,
   dispatch: dispatchScopedIntent,
   returnHostFocus: optionalNativeFocusCallback,
+  chooseWorkspace: optionalChooseWorkspace,
+  clearWorkspace: optionalClearWorkspace,
 }, {surface: 'maya', appearance: initialAppearance});
 ```
 
 This adapter keeps credentials and service discovery entirely outside web code. It serializes reads and mutations, refreshes after dispatch and retires stale subscriptions on replacement. The native transport handles only `openSession`, `createSession`, `send` and `cancel` intents. A separate optional capability handles focus. Do not tunnel it through the command channel. The native `surface` never changes during a mount. A subsequent snapshot with another host or instance disconnects the client. Call `unmount()` on page disposal.
+
+Two further narrow native capabilities are available on version 0.1.4. `chooseWorkspace(sessionId)` requests an OS directory picker on the trusted native side and `clearWorkspace(sessionId, workspaceId)` removes an existing selection. Neither takes a path, permission, token or raw command. The web adapter prefixes both with `instanceId`, reuses the same serialized write boundary and re-reads the full snapshot after completion. A cancelled picker leaves the prior selection untouched. The client exposes the same methods as `AssistantClient.chooseWorkspace(instanceId, sessionId)` and `clearWorkspace(instanceId, sessionId, workspaceId)`.
 
 See the [offline integration audit](host-integration-audit.md) for the observed SDK and Desktop boundaries. The browser package targets a WebView. Use the Vite SSR tests for offline rendering.
 
@@ -44,11 +48,14 @@ The values above are illustrative. Publish a replacement snapshot on native them
 Publish [`composer`](../src/composer.ts) on the current instance, agent and session snapshot to enable the shared controls. Leave it out for a text-only binding. A pending run keeps its Stop action. The host checks all permissions again at dispatch.
 
 - `skills` supplies the choices for **$**. A turn accepts one Skill. A matching scene Skill can offer an explicit starter on an empty conversation. Selecting a Skill grants no permissions.
+- A Skill may declare `inspection: 'structure' | 'modelViews'`. Only when that exact Skill is selected does the composer offer bounded `nodeName` (512 characters, empty means the host's current selection) and, for `structure`, `attribute` (512 characters, empty means hierarchy, outline and attribute definitions only). `modelViews` tells the user that sending will collect multi-angle previews of the selected mesh and the current view when available. Both fields become structured `context.inspection`; blank fields omit the whole object. Wildcards, scripts, control characters, fuzzy paths and cross-instance handoffs are rejected. The host may further restrict names. An image attachment cannot accompany `modelViews`.
 - **@** and the **+** menu use the same choices. Up to eight other visible sessions of this agent can be referenced. Names and session IDs are for disambiguation. Each picker group uses a separate ID namespace.
 - `attachmentBytes` and `imageBytes` are per-file limits. Zero disables that type. File selection, drop and clipboard file paste share a queue of eight attachments, including at most one PNG, JPEG or WebP. Ordinary text paste stays in the editor. The page sends the first 3,000 Unicode code points of each valid UTF-8 text file or raw base64 image bytes. Preview URLs are local and revoked on removal. Keep `img-src 'self' data: blob:` in host documents for published previews and local thumbnails.
 - **Aa** changes reading size from 90% to 150% without changing the native DPI conversion. The preference uses `dcc-buddy:reading-scale:v1:<surface>` and can restore the older `dcc-assistant:reading-scale:v1:<surface>` value.
 
-Plain sends keep the original `{type:'send', sessionId, text}` shape. Contextual sends add an optional fourth argument to `AssistantClient.send`, mapped to `send.context` by the native transport. The context contains only `referenceSessionIds`, `skillIds`, `attachments` and at most one of the [handoff handles](../src/handoff.ts) below. The composer limits a regular message to 16 KiB of UTF-8.
+Plain sends keep the original `{type:'send', sessionId, text}` shape. Contextual sends add an optional fourth argument to `AssistantClient.send`, mapped to `send.context` by the native transport. The context contains only `referenceSessionIds`, `skillIds`, `attachments`, optional `inspection`, the coding-mode `workspaceId` and at most one of the [handoff handles](../src/handoff.ts) below. The composer limits a regular message to 16 KiB of UTF-8.
+
+Version 0.1.4 adds an optional Code-mode workspace. Only a top-level snapshot field shaped as `workspace: {supported:true, selected?:{id,label}}` enables the controls. `id` is a lowercase UUID and `label` is a 1–96 character directory short name with no absolute path, slash, backslash or control character. The default is no workspace. When a workspace is selected, a normal coding-mode turn may add `workspaceId` to `send.context` alongside the existing empty-array defaults. Simple mode and explicit @ instance handoffs never add it. The host resolves the opaque id from its own trusted selection; the page never reads, guesses or persists a path.
 
 | Host advertisement | User action | Wire field and constraints |
 | --- | --- | --- |
@@ -73,6 +80,7 @@ type HostProgress = {
   instanceId: string
   sessionId: string
   runKey: string
+  attempt?: number
   text?: string
   refresh?: boolean
 }
@@ -84,6 +92,8 @@ one character at a time. A terminal frame sets `refresh` to reconcile the
 reply with persisted history. A missing, foreign or invalid frame falls back
 to the full snapshot. Runs carrying an explicit retry generation use full
 snapshots until the transport can match that generation as well.
+
+In 0.1.4 a host may set `progressAttempts: true` on `HostTransport`. Only then does the adapter pass the third optional `attempt` argument to `readProgress(sessionId, runKey, attempt)`, and only frames whose `attempt` matches the current pending generation are accepted. Older transports keep the exact two-argument call and the full-snapshot fallback.
 
 Only one read can be outstanding. During active output, the client requests
 the next frame after 32 ms and backs off to 128 ms across empty reads. It

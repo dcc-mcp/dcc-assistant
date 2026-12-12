@@ -3,21 +3,27 @@ import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
 import { ReplyStream, type HostProgress } from './reply-stream.js';
+import { workspaceCapability, workspaceId } from './workspace.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
 export type HostIntent =
   | {type: 'openSession'; sessionId: string}
   | {type: 'createSession'; agentId: string}
-  | {type: 'send'; sessionId: string; text: string; context?: TurnContext}
+  | {type: 'send'; sessionId: string; text: string; context?: TurnContext; mode?: 'coding'}
   | {type: 'cancel'; sessionId: string; runKey: string};
 
 export interface HostTransport {
   read(): Promise<ViewState>;
   /** Read-only, scoped to a turn already observed in an authoritative snapshot. */
-  readProgress?(sessionId: string, runKey: string): Promise<HostProgress | null>;
+  readProgress?(sessionId: string, runKey: string, attempt?: number): Promise<HostProgress | null>;
+  /** Only on explicit generation-capable hosts. Frames must carry `attempt`. */
+  progressAttempts?: true;
   dispatch(intent: HostIntent): Promise<unknown>;
   /** Optional separate host capability. Never sent through the four-intent bridge. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
+  /** Narrow native directory picker. No path or permission crosses the bridge. */
+  chooseWorkspace?(sessionId: string): Promise<void>;
+  clearWorkspace?(sessionId: string, workspaceId: string): Promise<void>;
 }
 export interface HostMountOptions {
   /** Immutable application identity supplied by the verified native document bootstrap. */
@@ -50,6 +56,7 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
     notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,
     canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
     canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
+    workspace: workspaceCapability(value.workspace),
   };
 }
 
@@ -80,7 +87,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let writing = false;
   let reading: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const replies = new ReplyStream();
+  const progressAttempts = bridge.progressAttempts === true;
+  const replies = new ReplyStream(progressAttempts);
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
     if (closed || sameData(next, snapshot)) return;
@@ -105,7 +113,9 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
         // against a fresh, authoritative snapshot.
         if (incremental && bridge.readProgress && replies.canRead(snapshot)) {
           const {sessionId, pending} = snapshot;
-          const frame = await bridge.readProgress(sessionId!, pending!.key).catch(() => null);
+          const frame = await (progressAttempts
+            ? bridge.readProgress(sessionId!, pending!.key, pending!.attempt)
+            : bridge.readProgress(sessionId!, pending!.key)).catch(() => null);
           if (closed || !listeners.size) return;
           const update = replies.accept(snapshot, frame);
           if (update) {
@@ -130,7 +140,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     if (closed || id !== instanceId || !snapshot.connected || !snapshot.agent) throw new Error('Host disconnected');
     return snapshot.agent;
   }
-  async function dispatch(id: string, intent: HostIntent) {
+  async function dispatch(id: string, intent: HostIntent, mode?: 'coding' | 'simple') {
     const rendered = snapshot;
     const agent = requireBinding(id);
     if (writing) throw new Error('Host operation pending');
@@ -154,8 +164,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       if (!allowed) throw new Error('Host operation unavailable');
       let outgoing = intent;
       if (intent.type === 'send') {
-        const context = sendContext(intent.text, intent.context, snapshot, rendered);
-        if (context) outgoing = {...intent, context};
+        const context = sendContext(intent.text, intent.context, snapshot, rendered, mode);
+        if (context) outgoing = {...intent, context, ...(context.workspaceId && mode === 'coding' ? {mode} : {})};
       }
       try { await bridge.dispatch(outgoing); }
       finally { await refresh(); }
@@ -178,8 +188,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     },
     openSession: (id, sessionId) => dispatch(id, {type:'openSession', sessionId}),
     createSession: (id, agentId) => dispatch(id, {type:'createSession', agentId}),
-    send: (id, sessionId, text, context) => dispatch(id, context === undefined
-      ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}),
+    send: (id, sessionId, text, context, mode) => dispatch(id, context === undefined
+      ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}, mode),
     cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
   };
   if (typeof bridge.returnHostFocus === 'function') {
@@ -191,6 +201,50 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
           rendered.sessionId !== snapshot.sessionId) throw new Error('Host focus unavailable');
       await bridge.returnHostFocus!(id, policy.focus);
     };
+  }
+  async function workspaceAction(
+    instance: string,
+    session: string,
+    clear: boolean,
+    expected?: string,
+  ) {
+    const rendered = snapshot;
+    if (writing) throw new Error('Host operation pending');
+    writing = true;
+    clearTimeout(timer);
+    try {
+      if (reading) await reading;
+      requireBinding(instance);
+      if (snapshot.sessionId !== session || snapshot.pending || rendered.pending ||
+          snapshot.agent?.id !== rendered.agent?.id ||
+          !snapshot.workspace?.supported || !rendered.workspace?.supported ||
+          snapshot.workspace.selected?.id !== rendered.workspace.selected?.id) {
+        throw new Error('Host workspace unavailable');
+      }
+      try {
+        if (clear) {
+          const selected = rendered.workspace.selected?.id;
+          if (!bridge.clearWorkspace || !selected || selected !== expected) throw new Error('Host workspace unavailable');
+          await bridge.clearWorkspace(session, selected);
+        } else {
+          if (!bridge.chooseWorkspace) throw new Error('Host workspace unavailable');
+          await bridge.chooseWorkspace(session);
+        }
+      } finally {
+        // A native change may have been applied before a response was lost.
+        await refresh();
+      }
+    } finally {
+      writing = false;
+      schedule();
+    }
+  }
+  if (typeof bridge.chooseWorkspace === 'function') {
+    client.chooseWorkspace = (instance, session) => workspaceAction(instance, session, false);
+  }
+  if (typeof bridge.clearWorkspace === 'function') {
+    client.clearWorkspace = (instance, session, id) =>
+      workspaceAction(instance, session, true, workspaceId(id));
   }
   return {
     client,

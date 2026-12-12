@@ -23,7 +23,7 @@ export function saveMode(store: ModeStore, mode: ConversationMode) {
   save(store, MODE_KEY, mode); // Hosts still serving the previous UI read the original key.
 }
 
-export function useConversationMode() {
+export function useConversationMode(isolateLiveChanges = false) {
   const [mode, setMode] = useState<ConversationMode>(() => {
     try { return restoreMode(window.localStorage); } catch { return 'simple'; }
   });
@@ -37,10 +37,13 @@ export function useConversationMode() {
         setMode(restoreMode(store, true));
       } catch { /* Keep the current in-memory preference. */ }
     };
+    // Restore a saved preference on mount. A different live panel must never
+    // switch this conversation into coding mode while a workspace is attached.
+    if (isolateLiveChanges) return;
     sync();
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, []);
+  }, [isolateLiveChanges]);
   const choose = (value: string) => {
     const next = readMode(value);
     setMode(next);

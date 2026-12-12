@@ -4,7 +4,8 @@ import type { PublicDetail, HostNotice } from './presentation.js';
 import { validRun, type RunIdentity } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
-import { checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
+import { checkedInspection, checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
+import { checkedWorkspace, type WorkspaceCapability } from './workspace.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent {
@@ -39,6 +40,8 @@ export interface ViewState {
   canCreate: boolean;
   /** Opt-in, session-scoped capabilities. An absent composer retains plain text sends. */
   composer?: ComposerCapabilities;
+  /** Trusted host advertisement for the optional Code-mode workspace picker. */
+  workspace?: WorkspaceCapability;
 }
 export interface AssistantClient {
   /** Immutable for the lifetime of the mount. A host change requires unmount/remount. */
@@ -46,10 +49,12 @@ export interface AssistantClient {
   getSnapshot(): ViewState;
   /** An optional, narrow native focus handoff. The host validates the destination. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
+  chooseWorkspace?(instanceId: string, sessionId: string): Promise<void>;
+  clearWorkspace?(instanceId: string, sessionId: string, workspaceId: string): Promise<void>;
   subscribe(onChange: () => void): () => void;
   openSession(instanceId: string, id: string): Promise<void>;
   createSession(instanceId: string, agentId: string): Promise<void>;
-  send(instanceId: string, sessionId: string, text: string, context?: TurnContext): Promise<void>;
+  send(instanceId: string, sessionId: string, text: string, context?: TurnContext, mode?: 'coding' | 'simple'): Promise<void>;
   cancel(instanceId: string, sessionId: string, runKey: string): Promise<void>;
 }
 const empty: ViewState = Object.freeze({ connected: false, instanceId: '', sessions: [], messages: [], canSend: false, canCancel: false, canCreate: false });
@@ -60,17 +65,37 @@ export function scoped(client: AssistantClient | undefined, view: ViewState): Vi
 export function currentSession(view: ViewState) {
   return view.connected && view.sessionId ? view.sessions.find(s => s.id === view.sessionId && s.agent_id === view.agent?.id) : undefined;
 }
+/** A host able to change a workspace in either direction owns workspace mode isolation. */
+export function canManageWorkspace(client: AssistantClient | undefined) {
+  return !!client && (!!client.chooseWorkspace || !!client.clearWorkspace);
+}
 export function sameRun(a?: RunIdentity, b?: RunIdentity) {
   return !!a && !!b && validRun(a) && validRun(b) && a.key === b.key && a.attempt === b.attempt;
 }
 export function currentComposer(view: ViewState) {
   return composerSource(view.composer, view.sessions, currentSession(view), view.instanceId);
 }
-export function sendContext(text: string, context: TurnContext | undefined, latest: ViewState, rendered: ViewState) {
+export function sendContext(text: string, context: TurnContext | undefined, latest: ViewState,
+  rendered: ViewState, mode = 'simple') {
   const source = currentComposer(latest);
-  return checkedTurn(text, context, source, latest === rendered ? source : currentComposer(rendered));
+  const checked = checkedTurn(text, context, source, latest === rendered ? source : currentComposer(rendered));
+  const workspace = checkedWorkspace(context?.workspaceId, mode, latest.workspace, rendered.workspace);
+  const inspection = checkedInspection(context?.inspection, context?.skillIds[0], source,
+    latest === rendered ? source : currentComposer(rendered),
+    Boolean(context && (context.handoffTargetId || context.handoffId)));
+  return checked ? {...checked,
+    ...(workspace && {workspaceId: workspace}),
+    ...(inspection && {inspection}),
+  } : undefined;
 }
-export type Intent = {kind: 'send'; text: string; context?: TurnContext} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'} | {kind: 'returnFocus'};
+export type Intent =
+  | {kind: 'send'; text: string; context?: TurnContext; mode?: 'coding' | 'simple'}
+  | {kind: 'cancel'}
+  | {kind: 'open'; id: string}
+  | {kind: 'create'}
+  | {kind: 'returnFocus'}
+  | {kind: 'chooseWorkspace'}
+  | {kind: 'clearWorkspace'; workspaceId: string};
 /** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
 export async function act(client: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
   const latest = client && scoped(client, client.getSnapshot());
@@ -84,6 +109,18 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
     }
     throw new Error('宿主焦点已更改。');
   }
+  if (intent.kind === 'chooseWorkspace' || intent.kind === 'clearWorkspace') {
+    if (latest.pending || rendered.pending || !session) throw new Error('生成中无法更改工作区。');
+    if (!latest.workspace?.supported || !rendered.workspace?.supported) throw new Error('宿主不支持工作区选择。');
+    if (intent.kind === 'chooseWorkspace') {
+      if (!client.chooseWorkspace) throw new Error('宿主不支持工作区选择。');
+      return client.chooseWorkspace(instance, session.id);
+    }
+    const id = rendered.workspace.selected?.id;
+    if (!client.clearWorkspace || !id || id !== intent.workspaceId ||
+        latest.workspace.selected?.id !== id) throw new Error('工作区已更改，请重新选择。');
+    return client.clearWorkspace(instance, session.id, id);
+  }
   if (intent.kind === 'cancel' && session && latest.canCancel === true && !latest.outcome && !rendered.outcome && latest.pending &&
       sameRun(latest.pending, rendered.pending)) return client.cancel(instance, session.id, latest.pending.key);
   if (!latest.pending && !rendered.pending) {
@@ -91,7 +128,8 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
     if (intent.kind === 'send' && session && latest.canSend === true && rendered.canSend === true && intent.text.trim()) {
       const text = intent.text.trim();
-      const context = sendContext(text, intent.context, latest, rendered);
+      const context = sendContext(text, intent.context, latest, rendered, intent.mode);
+      if (context?.workspaceId) return client.send(instance, session.id, text, context, intent.mode);
       return context ? client.send(instance, session.id, text, context) : client.send(instance, session.id, text);
     }
   }

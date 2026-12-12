@@ -8,6 +8,13 @@ export interface ComposerSkill {
   id: string;
   label: string;
   detail?: string;
+  /** Explicit host capability. Without this, no inspection fields are accepted. */
+  inspection?: 'structure' | 'modelViews';
+}
+
+export interface TurnInspection {
+  nodeName?: string;
+  attribute?: string;
 }
 
 export interface ComposerCapabilities extends HandoffCapabilities {
@@ -27,6 +34,10 @@ export interface TurnContext extends HandoffIds {
   referenceSessionIds: readonly string[];
   skillIds: readonly string[];
   attachments: readonly TurnAttachment[];
+  /** Opaque host-selected workspace. Never a path; only in coding mode. */
+  workspaceId?: string;
+  /** Explicit, bounded scene evidence request for an inspection-capable Skill. */
+  inspection?: TurnInspection;
 }
 
 export interface ComposerSource {
@@ -61,14 +72,17 @@ function uniqueItems<T extends {id: string}>(items: readonly T[]): T[] {
 export function composerCapabilities(caps: ComposerCapabilities | undefined, instanceId?: string): ComposerCapabilities | undefined {
   if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return;
   const bytes = (limit: number) => Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
-  const skills = Array.isArray(caps.skills) ? uniqueItems<ComposerSkill>(caps.skills) : [];
+  const declared = Array.isArray(caps.skills) ? uniqueItems<ComposerSkill>(caps.skills) : [];
+  const kinds = new Map(declared.map(item => [item.id, inspectionKind(item)]));
+  const skills = declared.map(({id, label, detail}) => ({id, label, detail, inspection: kinds.get(id)}));
   return {
     ...scopedHandoffs(caps, instanceId),
     attachmentBytes: bytes(caps.attachmentBytes),
     imageBytes: bytes(caps.imageBytes),
-    skills: skills.map(({id, label, detail}) => ({
+    skills: skills.map(({id, label, detail, inspection}) => ({
       id, label: typeof label === 'string' && label.trim() ? label.trim() : id,
       ...(typeof detail === 'string' && {detail}),
+      ...(inspection && {inspection}),
     })),
   };
 }
@@ -163,18 +177,74 @@ export interface ComposerSelection extends HandoffIds {
   files: readonly File[];
   references: readonly string[];
   skill?: string;
+  inspection?: TurnInspection;
+}
+
+export const inspectionLabels = {
+  structure: '发送时读取大纲、尺寸和属性定义。填写属性名后也会读取值和连接。',
+  modelViews: '发送时采集选中网格的几何预览和可用的当前视口截图。截图可能包含其他对象。',
+} as const;
+
+const inspectionKinds = new Set(['structure', 'modelViews']);
+const literalName = /^[_\p{L}][\p{L}\p{N}_]*$/u;
+
+function checkedInspectionValue(value: unknown, node = false): string | undefined {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || value.trim() !== value || Array.from(value).length > 512 ||
+      (node ? !value.replace(/^\|/, '').split(/[|:]/).every(s => literalName.test(s)) : !literalName.test(value))) {
+    throw new ComposerInputError('场景证据输入无效，请重新输入。');
+  }
+  return value;
+}
+
+export function inspectionKind(skill?: ComposerSkill) {
+  return skill?.inspection && inspectionKinds.has(skill.inspection) ? skill.inspection : undefined;
+}
+
+/** Only an explicitly selected inspection Skill can bind one bounded context. */
+export function checkedInspection(value: TurnInspection | undefined, skillId: string | undefined,
+  latest: ComposerSource | undefined, rendered: ComposerSource | undefined,
+  hasCrossInstance = false): TurnInspection | undefined {
+  if (value === undefined) return;
+  if (!latest || !rendered || hasCrossInstance) {
+    throw new ComposerInputError('跨实例投递不能携带场景证据。');
+  }
+  const inSkill = (source: ComposerSource) =>
+    inspectionKind(source.capabilities.skills.find(item => item.id === skillId));
+  const kind = inSkill(latest);
+  if (!kind || inSkill(rendered) !== kind) throw new ComposerInputError('Skill 已更改，请重新输入场景证据。');
+  const nodeName = checkedInspectionValue(value.nodeName, true);
+  const attribute = checkedInspectionValue(value.attribute);
+  if (kind !== 'structure' && attribute !== undefined) throw new ComposerInputError('当前 Skill 不支持属性输入。');
+  if (!nodeName && !attribute) return;
+  return {...(nodeName && {nodeName}), ...(attribute && {attribute})};
 }
 
 export function selectionError(source: ComposerSource | undefined, selection: ComposerSelection) {
-  const {files, references, skill} = selection;
+  const {files, references, skill, inspection} = selection;
   if (hasHandoff(selection)) {
     const choice = findHandoff(source?.capabilities, selection);
     if (!choice) return expiredHandoff;
     const issue = handoffConflict(choice.kind, references.length, skill ? 1 : 0, files.length, files.some(isReferenceImage));
     if (issue) return issue;
-  } else if (!files.length && !references.length && !skill) return;
+    if (inspection && (inspection.nodeName || inspection.attribute)) return '跨实例投递不能携带场景证据。';
+  } else if (!files.length && !references.length && !skill && !(inspection?.nodeName || inspection?.attribute)) return;
   if (!source) return '宿主已停用本轮上下文，请移除已选项。';
-  if (skill && !source.capabilities.skills.some(item => item.id === skill)) return '所选 Skill 已不可用，请移除或重新选择。';
+  const selected = skill ? source.capabilities.skills.find(item => item.id === skill) : undefined;
+  if (inspectionKind(selected) && hasHandoff(selection)) return '跨实例交接不能带入场景检查。';
+  if (inspectionKind(selected) === 'modelViews' && files.some(isReferenceImage)) {
+    return '模型多视图与参考图不能在同一轮使用。';
+  }
+  if (skill && !selected) return '所选 Skill 已不可用，请移除或重新选择。';
+  if (inspection && (inspection.nodeName || inspection.attribute)) {
+    if (!inspectionKind(selected)) return '当前 Skill 不支持场景证据。';
+    if (inspection.attribute !== undefined && inspectionKind(selected) !== 'structure') return '当前 Skill 不支持属性输入。';
+    try {
+      checkedInspection(inspection, skill, source, source, hasHandoff(selection));
+    } catch (cause) {
+      return cause instanceof ComposerInputError ? cause.message : '场景证据输入无效。';
+    }
+  }
   if (references.length > maxReferences || references.some(id => !source.references.some(item => item.id === id))) {
     return '会话引用已失效或超过上限，请检查已选项。';
   }
@@ -182,6 +252,16 @@ export function selectionError(source: ComposerSource | undefined, selection: Co
 }
 
 export class ComposerInputError extends Error {}
+
+/**
+ * Workspace and composer are independent host capabilities. A turn that carries only a
+ * workspace (no Skill, attachment, reference, handoff or inspection) needs no composer source.
+ */
+function isWorkspaceOnlyContext(context: TurnContext): boolean {
+  const empty = (value: unknown) => value === undefined || (Array.isArray(value) && value.length === 0);
+  return context.workspaceId !== undefined && empty(context.attachments) && empty(context.skillIds) &&
+    empty(context.referenceSessionIds) && !hasHandoff(context) && context.inspection === undefined;
+}
 
 function checkMessageSize(text: string, choice?: HandoffChoice) {
   if (choice?.kind === 'target') {
@@ -214,6 +294,14 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
     if (latest) checkMessageSize(text);
     return;
   }
+  // A workspace-only turn is valid even when the host exposes no composer at all.
+  if (isWorkspaceOnlyContext(context)) {
+    const workspace = checkedWorkspaceField(context.workspaceId);
+    if (!workspace) throw new ComposerInputError('本地工作区已失效，请重新选择。');
+    checkMessageSize(text);
+    // Reconstruct a clean record: never forward untrusted extra fields.
+    return {attachments: [], skillIds: [], referenceSessionIds: [], workspaceId: workspace};
+  }
   if (!latest || !rendered) throw new ComposerInputError('宿主已停用本轮上下文，请移除已选项。');
   const {attachments, skillIds, referenceSessionIds} = context;
   if (!Array.isArray(attachments) || !Array.isArray(skillIds) || !Array.isArray(referenceSessionIds) ||
@@ -243,10 +331,30 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
     attachmentBytes: Math.min(rendered.capabilities.attachmentBytes, latest.capabilities.attachmentBytes),
     imageBytes: Math.min(rendered.capabilities.imageBytes, latest.capabilities.imageBytes),
   };
-  return {
+  const checked: TurnContext = {
     attachments: attachments.map(item => checkedAttachment(item, limits)),
     skillIds: [...skillIds], referenceSessionIds: [...referenceSessionIds], ...handoffIds(current),
   };
+  const workspace = checkedWorkspaceField(context.workspaceId);
+  const chosen = inspectionKind(latest.capabilities.skills.find(s => s.id === skillIds[0]));
+  if (chosen && current) throw new ComposerInputError('跨实例交接不能带入场景检查。');
+  if (context.workspaceId !== undefined && (!workspace || current)) {
+    throw new ComposerInputError('交接不能携带本地工作区，或工作区已失效。');
+  }
+  if (chosen === 'modelViews' && checked.attachments.some(item => item.encoding === 'base64')) {
+    throw new ComposerInputError('模型多视图与参考图不能在同一轮使用。');
+  }
+  const inspection = checkedInspection(context.inspection, skillIds[0], latest, rendered, hasHandoff(context));
+  return {
+    ...checked,
+    ...(workspace && {workspaceId: workspace}),
+    ...(inspection && {inspection}),
+  };
+}
+
+function checkedWorkspaceField(value: unknown) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    ? value : undefined;
 }
 
 export async function prepareTurn(
@@ -260,7 +368,7 @@ export async function prepareTurn(
   if (hasHandoff(selection) && !choice) throw new ComposerInputError(expiredHandoff);
   if (initial || choice) checkMessageSize(text, choice);
   const {files, references, skill} = selection;
-  if (!files.length && !references.length && !skill && !choice) return;
+  if (!files.length && !references.length && !skill && !choice && !selection.inspection) return;
   const check = () => {
     const source = getSource();
     if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, selection))) {
@@ -278,5 +386,8 @@ export async function prepareTurn(
   }
   // File reads can outlive a capability refresh or a session change.
   check();
-  return {attachments, referenceSessionIds: references, skillIds: skill ? [skill] : [], ...handoffIds(choice)};
+  const final = getSource();
+  const inspection = checkedInspection(selection.inspection, skill, final, final, hasHandoff(selection));
+  return {attachments, referenceSessionIds: references, skillIds: skill ? [skill] : [], ...handoffIds(choice),
+    ...(inspection && {inspection})};
 }
