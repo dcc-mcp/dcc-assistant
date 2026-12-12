@@ -1,10 +1,11 @@
+import type { PublishedImage } from './conversation/images.js';
 import type { PublicDetail, HostNotice } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent { id: string; name?: string | null }
 export interface Session { id: string; agent_id: string; title?: string | null; updated_at: string }
-export interface Message { id: string; role: string; content: string; publicDetails?: readonly PublicDetail[]; context?: { kind?: string; app?: string; attrs?: Record<string, unknown> } }
+export interface Message { id: string; role: string; content: string; images?: readonly PublishedImage[]; publicDetails?: readonly PublicDetail[]; context?: { kind?: string; app?: string; attrs?: Record<string, unknown> } }
 export interface ViewState {
   connected: boolean;
   instanceId: string;

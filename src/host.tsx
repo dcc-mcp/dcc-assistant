@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { Assistant } from './Assistant.js';
 import type { AssistantClient } from './client.js';
+export type { PublishedImage } from './conversation/images.js';
 export type { AssistantClient, ViewState, Agent, Session, Message } from './client.js';
 export type { PublicDetail, HostNotice, ConversationMode } from './presentation.js';
 export {

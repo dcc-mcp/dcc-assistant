@@ -1,0 +1,38 @@
+.cm-workbench.av-agent-workspace {
+  --cm-edge: var(--dc-line);
+  --cm-text: var(--dc-text);
+  --cm-muted: var(--dc-muted);
+  --cm-subtle: var(--dc-muted);
+  --cm-accent: var(--dc-action);
+  --cm-surface: var(--dc-panel);
+  --cm-panel: var(--dc-panel);
+  --cm-canvas: var(--dc-canvas);
+  --cm-active: var(--dc-inset);
+  --av-agent-user-bg: var(--dc-inset);
+  --av-agent-composer-bg: var(--dc-panel);
+  --av-agent-accent-text: var(--dc-on-action);
+  font-family: "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+.dc-family, .dc-buddy { display: block; flex: none; background: center / contain no-repeat; }
+.dc-family { width: 96px; height: 24px; margin-inline-end: auto; background-image: url('./brand/dcc-mcp-wordmark-dark.svg'); }
+.dc-buddy { width: 32px; height: 32px; background-image: url('./brand/buddy-dark.svg'); }
+[data-theme="light"] .dc-family { background-image: url('./brand/dcc-mcp-wordmark-light.svg'); }
+[data-theme="light"] .dc-buddy { background-image: url('./brand/buddy-light.svg'); }
+.cm-workbench .cm-empty-icon { border-radius: 0; }
+.cm-empty-icon .dc-buddy { width: 100%; height: 100%; }
+.cm-workbench .cm-online { color: var(--dc-success); }
+.cm-workbench :is(.cm-icon,.cm-identity-detail) { color: var(--dc-muted); }
+.cm-workbench .cm-icon { justify-content: center; min-width: 44px; min-height: 44px; }
+.cm-workbench :is(.cm-history,.cm-chat-header,.cm-history-list) { border-color: var(--dc-line); }
+.cm-workbench .cm-main-agent-copy strong { color: var(--dc-text); }
+.cm-workbench .cm-history-search, .cm-workbench .cm-history-list button:hover, .cm-workbench .cm-icon:hover:not(:disabled),
+.cm-workbench .cm-connection-status:hover:not(:disabled) { background: var(--dc-inset); color: var(--dc-text); }
+.cm-workbench .cm-history-list button[aria-current] { box-shadow: inset 3px 0 var(--dc-action); }
+.cm-workbench .cm-mode-picker select { background: var(--dc-panel); color: var(--dc-text); }
+.cm-workbench.av-agent-workspace :focus-visible { outline-color: var(--dc-focus); }
+.cm-workbench .cm-notice { border-color: var(--dc-warning); }
+@container (max-width: 520px) {
+  .dc-family, .cm-mode-picker > span { display: none; }
+  .cm-workbench .av-workspace-toolbar { gap: 4px; padding-inline: 8px; }
+  .cm-workbench .cm-chat-header { padding-inline: 12px; }
+}

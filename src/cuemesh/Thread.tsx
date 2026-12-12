@@ -50,14 +50,14 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
     : targets ? '描述任务，或输入 @ 选择 DCC 实例…'
       : skills ? '描述任务，或输入 $ 选择 Skill…' : '描述任务…';
   const display = useMemo(() => messages.map(message => ({
-    id: message.id, role: message.role, content: message.content, publicDetails: message.publicDetails,
+    id: message.id, role: message.role, content: message.content, images: message.images, publicDetails: message.publicDetails,
     source: message.context?.kind === 'dcc' && typeof message.context.attrs?.display_id === 'string'
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
 
   return <AgentThread mode={mode} messages={display} pending={pending}
     enabled={enabled} inputEnabled={inputEnabled} onSend={onSend} onCancel={canCancel ? onCancel : undefined}
-    controls={<>{draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}{controls}</>}
+    controls={!draft && !controls ? null : <>{draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}{controls}</>}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,
       waiting: '正在回复', latest: '回到最新消息' }}
     renderAssistantExtension={renderAssistantExtension} status={activity}
