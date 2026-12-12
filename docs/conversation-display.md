@@ -27,7 +27,7 @@ This inventory is about the mounted **shared** CueMesh surface, not unrelated De
 To display details, the host may add `publicDetails` to a *particular message or pending turn*, using the [exported field contract](../src/presentation.ts). The host must authorize and redact **before** supplying this list. The UI bounds the list to 32 entries, ignores unknown kinds, and copies only these scalar fields:
 
 - `summary`: published `text`. No fallback to `reasoning`, `analysis`, `thoughts`, generic `message`, or full model output.
-- `tool`: published `name`, `status`.
+- `tool` supplies the public `name` and `status`. Optional `protocol`, `category` and `runKey` are used only by the [DCC Buddy portrait](shared-conversation.md#personal-assistant) for live, scoped activity and are dropped before the thread store.
 - `command`: published command line, `status`, optional integer `exitCode`. Never expose input/output objects, working directories, credentials or command logs.
 - `diff`: a user-visible `path`, `patch`, and `status`. Do not send unreviewed private paths or secret-bearing patches.
 

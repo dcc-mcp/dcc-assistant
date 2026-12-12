@@ -40,6 +40,14 @@ test('pending projections inherit published media by ID and can explicitly clear
   assert.doesNotMatch(render(messages, { ...pending, images: [] }), /<img /);
 });
 
+test('pending prompt media survives first paint and reconciles only by message identity', () => {
+  const pending = {key:'r', input:'', text:'', inputImages:[picture], images:[picture]};
+  assert.equal(render([],pending).match(/<img /g)?.length,2);
+  const history = [{id:'u',role:'user',content:'',images:[picture]}];
+  assert.equal(render(history,{...pending,userMessageId:'u'}).match(/<img /g)?.length,2);
+  assert.doesNotMatch(render(history,{...pending,userMessageId:'u',inputImages:[],images:[]}),/<img /);
+});
+
 test('media projection bounds count and payloads and never forwards URLs or SVG', () => {
   assert.equal(publishedPictures(Array(20).fill(picture)).length, 12);
   assert.deepEqual(publishedPictures([null, {src:'https://example.invalid/x'},

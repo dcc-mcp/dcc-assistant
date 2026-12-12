@@ -9,7 +9,7 @@ const bundle=await build({entryPoints:['tests/fixture.tsx'],bundle:true,format:'
 const css=await readFile(new URL(import.meta.resolve('@dcc-mcp/personal-workbench/styles.css')),'utf8');
 const base='https://workbench.test/';
 const pages=new Map([
-  ['', ['text/html',`<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="styles.css"></head><body style="margin:0"><span id="outside" class="hidden">Host chrome</span><div id="mount"></div><script type="module" src="fixture.js"></script></body></html>`]],
+  ['', ['text/html',`<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="styles.css"></head><body style="margin:0"><span id="outside" class="hidden">Host chrome</span><div id="mount"></div><script type="module" src="fixture.js"></script></body></html>`]],
   ['styles.css',['text/css',css]], ['fixture.js',['text/javascript',bundle.outputFiles[0].text]]]);
 const browser=await chromium.launch({channel:process.env.ASSISTANT_TEST_BROWSER || undefined});
 try {
@@ -38,7 +38,8 @@ try {
   await page.getByRole('button',{name:'加载更早历史消息'}).click(); await page.getByRole('heading',{name:'Earlier'}).waitFor();
   assert.equal(await page.locator('article').count(),2);
   const content=page.locator('.dcc-personal-workbench');
-  assert.equal(await content.locator('a[href],img,iframe,video,form').count(),0);
+  assert.equal(await content.locator('a[href],img:not(header .dc-persona-stage > img[src^="data:image/webp;base64,"]),iframe,video,form').count(),0);
+  assert.equal(await content.locator('header .dc-persona-stage > img').count(), 1);
   assert.equal(await page.locator('#outside').isVisible(),true); // Tailwind utility does not leak.
   const color = await content.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.locator('#theme').click(); assert.notEqual(await content.evaluate(el => getComputedStyle(el).backgroundColor),color);

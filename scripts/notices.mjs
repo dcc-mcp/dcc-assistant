@@ -12,6 +12,7 @@ for (const [directory,entry] of Object.entries(lock.packages)) {
   sections.push(`${meta.name}@${meta.version} — ${meta.license}\n${(await Promise.all(files.map(file=>readFile(file,'utf8')))).join('\n')}`);
 }
 await mkdir('dist/legal',{recursive:true});
+await cp('docs/host-sources.md', 'dist/legal/DCC-Buddy-host-sources.md');
 await Promise.all(['LICENSE','NOTICE','TRADEMARKS.md','legal/agent-ui-LICENSE'].map(n=>cp(n,'dist/'+n)));
 await writeFile('dist/legal/THIRD-PARTY-NOTICES.txt', sections.join('\n\n'+'='.repeat(72)+'\n\n').replaceAll('\r\n','\n'));
 console.log(`Included ${sections.length} locked runtime package notices and both upstream licenses.`);

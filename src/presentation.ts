@@ -1,9 +1,13 @@
+import { stripControlMarkersFromSource } from './control-markers.js';
 import type { AgentActivity, AgentActivityStatus } from './agent-ui/activity-model.js';
 
 /** Only a trusted host may publish these human-readable projections. Never pass a raw model event. */
 export type PublicDetail =
   | { kind: 'summary'; text: string }
-  | { kind: 'tool'; name: string; status: AgentActivityStatus }
+  | { kind: 'tool'; name: string; status: AgentActivityStatus;
+      protocol?: 'mcp' | 'cua' | 'native'; category?: 'search' | 'cua' | 'command' | 'file';
+      runKey?: string; callId?: string; attempt?: number; sessionId?: string;
+      tool_transport?: 'mcp' | 'native'; tool_id?: string }
   | { kind: 'command'; command: string; status: AgentActivityStatus; exitCode?: number }
   | { kind: 'diff'; path: string; patch: string; status: AgentActivityStatus };
 export type ConversationMode = 'simple' | 'coding';
@@ -210,5 +214,5 @@ export function publicReply(text: string): string {
     shown += line.slice(cursor - from);
     if (shown || !wholeHidden) output.push(shown);
   }
-  return output.join('\n');
+  return stripControlMarkersFromSource(output.join('\n'));
 }

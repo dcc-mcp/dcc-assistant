@@ -1,10 +1,32 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import type { HostPolicy, HostSpecialty } from '../../src/conversation/HostTheme.js';
+import { AssistantPersona } from '../../src/brand/AssistantPersona.js';
+import type { PersonaProps, PersonaState } from '../../src/conversation/Persona.js';
+import { motionFor, posterFor } from './motion/index.js';
+import { assistantProfile, assistantRole, buddyDisplayName, personaState, type AssistantProfile, type PortraitPending, type RunOutcome } from '../../src/brand/portrait.js';
 import { BookOpen, ChevronDown, Link2, PanelLeft, PanelRight } from 'lucide-react';
+
+/** Only visible stream progress crosses this boundary. Historical steps cannot activate a pet. */
+export const StreamExpression = createContext<{
+  state: 'idle' | 'thinking' | 'speaking' | 'failed'; policy?: HostPolicy; runKey?: string;
+}>({state:'idle'});
 
 export interface PersonalWorkbenchHeaderProps {
   agentDisplayName: string;
+  agentId?: string;
+  sessionId?: string;
+  profile?: AssistantProfile;
+  role?: HostSpecialty;
+  /** Current scoped run only. Omit on disconnect, approval, error or completion. */
+  pending?: PortraitPending;
+  outcome?: RunOutcome;
+  notice?: 'approval' | 'error';
   /** Optional pre-authorized, host-owned identity mark. No vendor assets are included. */
   avatar?: ReactNode;
+  /** Override the packaged atlases for a selected session. Return undefined for a still. */
+  motion?: (profile: AssistantProfile, state: PersonaState) => string | undefined;
+  /** Follow the OS unless the user explicitly chose on or off. */
+  motionPreference?: PersonaProps['motionPreference'];
   /** Omit unknown status rather than fabricating an online indicator. */
   status?: 'idle' | 'running';
   instanceCount?: number;
@@ -20,11 +42,20 @@ export interface PersonalWorkbenchHeaderProps {
 }
 
 /** Optional CenterChatPane header slot. Navigation is presentation intent, not a host API. */
-export function PersonalWorkbenchHeader({agentDisplayName, avatar, status, instanceCount = 0, memoryLines,
-  sidebarCollapsed = true, rightPaneCollapsed = true, agentProfileOpen = false,
+export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, sessionId, profile, role, pending, outcome, notice, avatar, status, instanceCount = 0, memoryLines,
+  motion = motionFor, motionPreference, sidebarCollapsed = true, rightPaneCollapsed = true, agentProfileOpen = false,
   onToggleSidebar, onToggleProfile, onToggleRightPane, onShowMemory, onShowChannels}: PersonalWorkbenchHeaderProps) {
+  const agentDisplayName = buddyDisplayName(savedName);
+  const {state: stream, policy, runKey} = useContext(StreamExpression);
+  const identity = assistantProfile({id: agentId, name: agentDisplayName, profile}, policy);
+  const assignment = assistantRole(role, policy);
+  const current = status !== 'idle' && (!runKey || runKey === pending?.key) ? pending : undefined;
+  const active = status !== 'idle' && (status === 'running' || stream !== 'idle');
+  const state = personaState({pending: current, sessionId, outcome: active ? undefined : outcome,
+    notice: notice ?? (active && stream === 'failed' ? 'error' : undefined)});
+  const expression = active && state === 'idle' ? (stream === 'speaking' ? 'speaking' : 'thinking') : state;
   return (
-      <header className="grid h-[64px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-[var(--dcc-divider)] px-3 select-none sm:h-[70px] sm:px-4">
+      <header data-assistant-role={assignment.id} data-dcc-specialty={assignment.specialty} aria-label={assignment.label} className="grid h-[64px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-[var(--dcc-divider)] px-3 select-none sm:h-[70px] sm:px-4">
         {/* Left: DCC Gateway Context Drawer Toggle + Live Gateway Pill */}
         <div className="flex min-w-0 items-center gap-2">
           <button
@@ -32,7 +63,7 @@ export function PersonalWorkbenchHeader({agentDisplayName, avatar, status, insta
             onClick={onToggleSidebar}
             disabled={!onToggleSidebar}
             aria-expanded={!sidebarCollapsed}
-            title={!onToggleSidebar ? undefined : sidebarCollapsed ? '展开 DCC-MCP 网关与场景大纲侧栏' : '收起网关侧栏'}
+            title={!onToggleSidebar ? undefined : sidebarCollapsed ? '展开 DCC Buddy 网关与场景大纲侧栏' : '收起网关侧栏'}
             className={`inline-flex h-[30px] items-center gap-1.5 rounded-[9px] border px-2.5 text-[12px] font-medium transition-colors ${
               !sidebarCollapsed
                 ? 'border-[var(--dcc-border-strong)] bg-[var(--dcc-active)] text-[var(--dcc-text)]'
@@ -50,7 +81,7 @@ export function PersonalWorkbenchHeader({agentDisplayName, avatar, status, insta
           </button>
         </div>
 
-        {/* Center: Prominent Animated Personal Agent Mascot Stage (Clicks toggle Right-Docked Agent Sidebar!) */}
+        {/* The host owns the avatar override and the profile action. */}
         <button
           type="button"
           onClick={onToggleProfile}
@@ -60,13 +91,17 @@ export function PersonalWorkbenchHeader({agentDisplayName, avatar, status, insta
           className="group flex flex-col items-center justify-center gap-1 px-4 py-1"
         >
           <span
-            className={`relative grid h-[46px] w-[46px] place-items-center rounded-full border bg-[var(--dcc-card)] transition-transform duration-150 group-hover:scale-[1.06] ${
+            className={`relative grid h-[46px] w-[46px] place-items-center rounded-full border bg-[var(--dcc-card)] motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:scale-[1.06] ${
               agentProfileOpen
                 ? 'border-[var(--dcc-focus-border)] ring-2 ring-[var(--dcc-active)]'
                 : 'border-[var(--dcc-border-strong)]'
             }`}
           >
-            {avatar ?? agentDisplayName.slice(0, 1)}
+            {avatar ?? <AssistantPersona key={JSON.stringify([agentId, sessionId, identity])}
+              profile={identity} size={44} state={expression}
+              motionPreference={motionPreference}
+              poster={sessionId?.trim() && motion === motionFor ? posterFor(identity, expression) : undefined}
+              motion={sessionId?.trim() ? pose => motion(identity, pose) : undefined} />}
             {status && <span
               className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--dcc-canvas)] ${
                 status === 'running' ? 'bg-[#3b82f6]' : 'bg-[#22c55e]'

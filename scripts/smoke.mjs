@@ -37,7 +37,8 @@ const server = createServer((req, res) => {
     : relative === 'fixture.html' ? strToU8(fixtureHtml) : relative === 'fixture.js' ? fixture
     : Object.hasOwn(output, relative) ? output[relative] : null;
   if (req.method !== 'GET' || !body) { res.writeHead(404); res.end(); return; }
-  const mime = relative.endsWith('.html') ? 'text/html' : relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.css') ? 'text/css' : 'application/octet-stream';
+  const mime = relative.endsWith('.html') ? 'text/html' : relative.endsWith('.js') ? 'text/javascript' : relative.endsWith('.css') ? 'text/css'
+    : relative.endsWith('.svg') ? 'image/svg+xml' : relative.endsWith('.webp') ? 'image/webp' : 'application/octet-stream';
   res.writeHead(200, { 'content-type': mime + '; charset=utf-8' }); res.end(Buffer.from(body));
 });
 const dir = resolve('artifacts', 'cdp-smoke', new Date().toISOString().replace(/[:.]/gu, '-'));

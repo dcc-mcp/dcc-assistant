@@ -86,7 +86,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await cdp.send('Accessibility.enable'); await cdp.send('DOM.enable');
   const mode = page.getByRole('combobox', { name: '对话模式', exact: true });
   const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
-  const search = page.getByRole('textbox', { name: '搜索会话' }), input = page.getByRole('textbox', { name: 'CueMesh 消息' });
+  const search = page.getByRole('textbox', { name: '搜索会话' }), input = page.getByRole('textbox', { name: 'DCC Buddy 消息' });
   const text = s => page.getByText(s, { exact: true });
   const send = button('发送消息'), stop = button('停止'), fresh = button('新对话');
   const history = button('记录'), chat = button('对话'), running = page.locator('.av-run-status[role=status]');

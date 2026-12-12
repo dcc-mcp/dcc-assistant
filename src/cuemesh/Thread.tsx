@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useAui } from '@assistant-ui/react';
-import { AgentThread, type AgentPendingTurn } from '../agent-ui/thread.js';
+import { AgentThread, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
 import type { ConversationMode } from '../presentation.js';
@@ -9,7 +9,7 @@ type ChatDraft = { prompt: string };
 export type PendingTurn = AgentPendingTurn;
 
 const labels = {
-  history: 'CueMesh 对话记录', input: 'CueMesh 消息',
+  history: 'DCC Buddy 对话记录', input: 'DCC Buddy 消息',
   send: '发送消息', stop: '停止', waiting: '等待首段回复', copy: '复制回复',
 };
 
@@ -27,7 +27,8 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
 }
 
 export default function CueMeshThread({ mode, messages, pending, enabled, inputEnabled, canCancel, onSend, onCancel, controls, targets, skills, draft, onDraftApplied,
-  emptyLabel, emptyAvatar, renderAssistantExtension, activity }: {
+  emptyLabel, emptyAvatar, renderAssistantExtension, activity, composerBehavior }: {
+  composerBehavior?: ComposerBehavior;
   mode: ConversationMode;
   messages: Message[];
   pending?: PendingTurn;
@@ -55,7 +56,7 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
 
-  return <AgentThread mode={mode} messages={display} pending={pending}
+  return <AgentThread mode={mode} composerBehavior={composerBehavior} messages={display} pending={pending}
     enabled={enabled} inputEnabled={inputEnabled} onSend={onSend} onCancel={canCancel ? onCancel : undefined}
     controls={!draft && !controls ? null : <>{draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}{controls}</>}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,

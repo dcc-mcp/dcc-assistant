@@ -1,7 +1,11 @@
 import { createRoot } from 'react-dom/client';
 import { Assistant } from './Assistant.js';
-import type { AssistantClient } from './client.js';
+import { assistantMounts } from './mount.js';
+export type { HostIntent, HostMountOptions, HostTransport } from './native-client.js';
+export { hostTheme, hostPolicy, hostSubmitMode, nativeHostStyle, hostFields, hostComposerKey } from './conversation/HostTheme.js';
+export type { HostAppearance, HostColor, HostField, HostKey, HostPolicy, HostSpecialty, HostTheme } from './conversation/HostTheme.js';
 export type { PublishedImage } from './conversation/images.js';
+export type { AssistantProfile, RunPhase, RunOutcome } from './brand/portrait.js';
 export type { AssistantClient, ViewState, Agent, Session, Message } from './client.js';
 export type { PublicDetail, HostNotice, ConversationMode } from './presentation.js';
 export {
@@ -35,8 +39,8 @@ export {
   applyThemeInstant,
 } from './viewport-input.js';
 export type { DccRemoteInputEvent, ViewportRectLike } from './viewport-input.js';
-export function mountAssistant(container: Element, client?: AssistantClient) {
+export const { mountAssistant, mountHostAssistant } = assistantMounts((container, client) => {
   const root = createRoot(container);
   root.render(<Assistant client={client} />);
   return () => root.unmount();
-}
+});

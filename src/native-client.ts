@@ -1,0 +1,153 @@
+import { currentSession, offline, scoped, type AssistantClient, type ViewState } from './client.js';
+import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
+
+/** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
+export type HostIntent =
+  | {type: 'openSession'; sessionId: string}
+  | {type: 'createSession'; agentId: string}
+  | {type: 'send'; sessionId: string; text: string}
+  | {type: 'cancel'; sessionId: string; runKey: string};
+
+export interface HostTransport {
+  read(): Promise<ViewState>;
+  dispatch(intent: HostIntent): Promise<unknown>;
+  /** Optional separate host capability. Never sent through the four-intent bridge. */
+  returnHostFocus?(instanceId: string, destination: string): Promise<void>;
+}
+export interface HostMountOptions {
+  /** Immutable application identity supplied by the verified native document bootstrap. */
+  surface: string;
+  appearance?: HostAppearance;
+}
+
+const identifier = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 256 && !!value.trim();
+
+function nativeView(client: AssistantClient, surface: string, initial: HostAppearance | undefined, value: ViewState): ViewState {
+  if (!value || scoped(client, value) !== value || !identifier(value.agent?.id) ||
+      !Array.isArray(value.sessions) || !Array.isArray(value.messages)) return offline();
+  const {agent, sessionId, pending} = value;
+  const sessions = value.sessions.filter(s => s && s.agent_id === agent.id && identifier(s.id) &&
+    (s.title == null || typeof s.title === 'string') && typeof s.updated_at === 'string');
+  if (sessionId != null && (!identifier(sessionId) || !sessions.some(s => s.id === sessionId))) return offline();
+  if (pending && (!sessionId || !identifier(pending.key) || typeof pending.input !== 'string' ||
+      typeof pending.text !== 'string' || (pending.userMessageId != null && !identifier(pending.userMessageId)) ||
+      (pending.assistantMessageId != null && !identifier(pending.assistantMessageId)))) return offline();
+  const matches = (host: HostAppearance) => hostPolicy(host.id)?.id === surface;
+  if (value.host && !matches(value.host)) return offline();
+  const appearance = value.host ?? (initial && matches(initial) ? initial : undefined);
+  const messages = sessionId ? value.messages.filter(message => message && identifier(message.id) &&
+    (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string') : [];
+  return {
+    connected: true, instanceId: client.instanceId, host: {...appearance, id: surface},
+    agent, sessions, sessionId: sessionId ?? undefined, messages, pending: pending ?? undefined,
+    notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,
+    canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
+    canCancel: !!pending && value.canCancel === true,
+  };
+}
+
+/** Only explicit native bindings can create this client. Keep reads serialized with mutations. */
+export function createHostClient(instanceId: string, bridge: HostTransport, options: HostMountOptions) {
+  const policy = hostPolicy(options?.surface);
+  if (!identifier(instanceId) || !policy || typeof bridge?.read !== 'function' || typeof bridge.dispatch !== 'function') {
+    throw new Error('Invalid host binding');
+  }
+  const surface = policy.id;
+  let snapshot = offline();
+  let closed = false;
+  let writing = false;
+  let reading: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const listeners = new Set<() => void>();
+  const publish = (next: ViewState) => {
+    if (closed || next === snapshot) return;
+    snapshot = next;
+    for (const notify of listeners) notify();
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    if (closed || writing || !listeners.size) return;
+    timer = setTimeout(() => void refresh(), snapshot.pending ? 350 : snapshot.connected ? 1600 : 3000);
+  };
+  function refresh(): Promise<void> {
+    if (closed) return Promise.resolve();
+    if (reading) return reading;
+    clearTimeout(timer);
+    reading = Promise.resolve().then(async () => {
+      if (closed) return;
+      try {
+        const value = await bridge.read();
+        if (!closed) publish(nativeView(client, surface, options.appearance, value));
+      } catch { publish(offline()); }
+    }).finally(() => { reading = undefined; schedule(); });
+    return reading;
+  }
+  function requireBinding(id: string) {
+    if (closed || id !== instanceId || !snapshot.connected || !snapshot.agent) throw new Error('Host disconnected');
+    return snapshot.agent;
+  }
+  async function dispatch(id: string, intent: HostIntent) {
+    const rendered = snapshot;
+    const agent = requireBinding(id);
+    if (writing) throw new Error('Host operation pending');
+    writing = true;
+    clearTimeout(timer);
+    try {
+      // A refresh already in progress may have revoked a capability since the UI last rendered.
+      if (reading) await reading;
+      if (requireBinding(id).id !== agent.id || snapshot.sessionId !== rendered.sessionId ||
+          snapshot.pending?.key !== rendered.pending?.key) throw new Error('Host scope changed');
+      const session = currentSession(snapshot);
+      const allowed = intent.type === 'cancel'
+        ? snapshot.canCancel && session?.id === intent.sessionId && snapshot.pending?.key === intent.runKey
+        : !snapshot.pending && (intent.type === 'createSession'
+          ? snapshot.canCreate && intent.agentId === agent.id
+          : intent.type === 'openSession'
+            ? snapshot.sessions.some(s => s.id === intent.sessionId && s.agent_id === agent.id)
+            : snapshot.canSend && session?.id === intent.sessionId && !!intent.text.trim() && intent.text.length <= 32768);
+      if (!allowed) throw new Error('Host operation unavailable');
+      try { await bridge.dispatch(intent); }
+      finally { await refresh(); }
+    } finally {
+      writing = false;
+      schedule();
+    }
+  }
+  const client: AssistantClient = {
+    instanceId,
+    getSnapshot: () => snapshot,
+    subscribe(notify) {
+      if (closed) return () => {};
+      listeners.add(notify);
+      if (listeners.size === 1 && !writing) void refresh();
+      return () => {
+        listeners.delete(notify);
+        if (!listeners.size) clearTimeout(timer);
+      };
+    },
+    openSession: (id, sessionId) => dispatch(id, {type:'openSession', sessionId}),
+    createSession: (id, agentId) => dispatch(id, {type:'createSession', agentId}),
+    send: (id, sessionId, text) => dispatch(id, {type:'send', sessionId, text}),
+    cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
+  };
+  if (typeof bridge.returnHostFocus === 'function') {
+    client.returnHostFocus = async (id, target) => {
+      const rendered = snapshot;
+      if (reading) await reading;
+      requireBinding(id);
+      if (writing || target !== policy.focus || rendered.agent?.id !== snapshot.agent?.id ||
+          rendered.sessionId !== snapshot.sessionId) throw new Error('Host focus unavailable');
+      await bridge.returnHostFocus!(id, policy.focus);
+    };
+  }
+  return {
+    client,
+    dispose() {
+      closed = true;
+      clearTimeout(timer);
+      listeners.clear();
+      snapshot = offline();
+    },
+  };
+}

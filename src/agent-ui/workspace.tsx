@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Group, Panel, Separator, SeparatorOverlay, type Layout } from "react-resizable-panels";
 
 export type AgentWorkspacePanel = "history" | "conversation" | "preview";
@@ -25,6 +25,7 @@ export interface AgentWorkspaceProps {
   preview?: ReactNode;
   previewVisible?: boolean;
   className?: string;
+  surfaceProps?: { style?: CSSProperties; [key: `data-${string}`]: string | undefined };
   labels?: Partial<Record<AgentWorkspacePanel, string>>;
   resizeLabels?: Partial<Record<"history" | "preview", string>>;
   selectedPanel?: AgentWorkspacePanel;
@@ -47,7 +48,7 @@ function loadLayout(key: string | undefined, panelIds: string[]): Layout | undef
 }
 
 export function AgentWorkspace({
-  history, toolbar, notices, children, preview, previewVisible = true, className, labels, resizeLabels,
+  history, toolbar, notices, children, preview, previewVisible = true, className, surfaceProps, labels, resizeLabels,
   selectedPanel, onPanelChange, preset = "desktop", layout, layoutKey,
 }: AgentWorkspaceProps) {
   const [active, setActive] = useState<AgentWorkspacePanel>("conversation");
@@ -84,7 +85,7 @@ export function AgentWorkspace({
     return () => observer.disconnect();
   }, [compactBelow]);
 
-  return <div ref={root} className={`av-agent-workspace ${className ?? ""}`} data-compact={compact}>
+  return <div {...surfaceProps} ref={root} className={`av-agent-workspace ${className ?? ""}`} data-compact={compact}>
     <header className="av-workspace-toolbar">
     {compact && buttons.length > 1 && <nav className="av-agent-navigation" aria-label="工作区面板">
       {buttons.map(([key, label]) => <button type="button" key={key}
@@ -110,7 +111,7 @@ export function AgentWorkspace({
         aria-label={resizeLabels?.history ?? "Resize history pane"} />}
       <Panel key="conversation" id={`${id}-conversation`} className="av-agent-conversation"
         data-pane="conversation" data-active={panel === "conversation"}
-        minSize={320} style={{ overflow: "hidden" }}>{children}</Panel>
+        minSize={compact && preset === "dcc" ? 0 : 320} style={{ overflow: "hidden" }}>{children}</Panel>
       {hasPreview && <Separator key="preview-separator" className="av-agent-separator"
         aria-label={resizeLabels?.preview ?? "Resize preview pane"} />}
       {hasPreview && <Panel key="preview" id={`${id}-preview`} className="av-agent-preview"

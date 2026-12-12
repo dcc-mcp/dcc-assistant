@@ -319,3 +319,25 @@
 @keyframes dcc-personal-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .dcc-personal-workbench .personal-spin { animation: none; } }
 @tailwind utilities;
+
+/* Gallery and preview consume the existing workbench tokens on standalone surfaces. */
+.dcc-personal-workbench {
+  container-type: inline-size;
+  --dc-canvas: var(--dcc-canvas);
+  --dc-panel: var(--dcc-card);
+  --dc-inset: var(--dcc-user);
+  --dc-line: var(--dcc-card-border);
+  --dc-text: var(--dcc-text);
+  --dc-muted: var(--dcc-secondary);
+  --dc-action: var(--dcc-link);
+  --dc-focus: var(--dcc-link);
+}
+.dcc-personal-workbench .dcc-request-media { width: min(88%, 38rem); min-width: 0; }
+.dcc-personal-workbench .dcc-request-media .dc-gallery[data-columns="1"] .dc-thumb { justify-self: end; }
+.dcc-personal-workbench .dc-preview-bar button { white-space: nowrap; }
+.dcc-personal-workbench .dc-stage { min-width: 0; }
+.dcc-personal-workbench .dc-gallery .dc-caption { color: var(--dc-muted); }
+@media (pointer: coarse) {
+  .dcc-personal-workbench .dcc-message-actions { opacity: 1; }
+  .dcc-personal-workbench .dcc-message-actions button { min-width: 44px; min-height: 44px; }
+}

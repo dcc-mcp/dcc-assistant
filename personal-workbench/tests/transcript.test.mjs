@@ -5,7 +5,8 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { PersonalWorkbenchHeader, PersonalWorkbenchThread, toPersonalTurns } from '@dcc-mcp/personal-workbench';
 
-const paint = (turns, props = {}) => render(h(PersonalWorkbenchThread, {turns, ...props}));
+// Assert the transcript alone. The independent header has its own reviewed portrait images.
+const paint = (turns, props = {}) => render(h(PersonalWorkbenchThread, {turns, header: null, ...props}));
 const original = { id:'hello', userText:'Inspect', replyMarkdown:'## Report\n\nA **bold** result.', source:'maya-2025', timestamp:'10:15' };
 const msg = (id, role, content, context) => ({id, role, content, context});
 

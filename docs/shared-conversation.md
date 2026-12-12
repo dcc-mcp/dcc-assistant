@@ -25,6 +25,10 @@ and contents. Review unexpected files manually. Desktop builds and snapshot test
 do not require a sibling checkout. After editing the Desktop AuroraView adapter,
 refresh its local file dependency using the repository's normal clean install.
 
+## Host-specific presentation
+
+Desktop and embedded panels share [HostTheme.ts](../src/conversation/HostTheme.ts) and [host.css](../src/conversation/host.css). Import the stylesheet in the embedded wrapper and scope the returned variables to that panel. An absent or unknown host keeps the standalone theme. See the [native appearance, keyboard and focus contract](embedded-hosts.md).
+
 ## Images
 
 A trusted client may publish `images` on a user or assistant message, or alongside
@@ -34,15 +38,137 @@ public, session-scoped previews. Limit previews to 12 entries, 4 MiB of encoded
 text per entry and 8 MiB of encoded text per message. The host should resize and
 validate images before publishing. The renderer checks format prefixes and limits.
 Markdown cannot initiate navigation or image downloads. This contract adds no upload
-or file-reading capability. An omitted pending list inherits images from the matching
-assistant message ID. An empty list clears them.
+or file-reading capability. The pending user's `inputImages` and the assistant's `images` are independent. An omitted pending list inherits images from the matching
+message ID of the same role. An empty list clears them. Personal Workbench maps the same approved records to `userImages` and `replyImages` and reuses Gallery, PreviewGuard and the shared image limits.
 
 Enter or Space opens a focused preview. Left and Right change pictures, 1 selects
 actual size, 0 fits the image, and Escape returns to the thumbnail. Use the native
 scrollbars to inspect a large original. Reduced motion disables the stream pulse.
 
-## Brand
+## Personal assistant
 
-The Assistant shell uses the Studio 0.2.0-rc.1 family wordmarks, Buddy marks and
-Buddy favicon. The product label is DCC Buddy. npm and host API identifiers are
-unchanged. The brand artwork stays separate from the vendored components.
+DCC Buddy uses the host's approved `agent.avatar` raster when present. The standalone
+workbench preserves its trusted React `avatar` slot. Otherwise, select `agent.profile`
+(`classic`, `fold` or `chick`), then match an exact agent ID or name. The Studio IDs
+`voxy.l`, `voxy.x` and `voxy.c` map to 小L, 小X and 小C. If no identity matches, the host policy supplies a default portrait and a display specialty. Standalone surfaces default to 小L. An explicit role stays independent from both the selected skin and the suggested specialty.
+These are presentation choices. They never change an agent ID, protocol role or session.
+Restored stock captions use DCC Buddy. Custom names and message text stay intact.
+
+The host publishes one immutable snapshot for the current instance, agent and session.
+Clear pending activity at termination and clear `outcome` on a new run or session.
+The [host model](../src/brand/portrait.ts) uses the following signals.
+
+| Current signal | Expression |
+| --- | --- |
+| Host error or failed interaction / approval required | Failed / waiting, with the existing notice retained |
+| `pending.phase` is `waiting` | Waiting, even if an earlier call is still listed |
+| Running `tool` in `pending.publicDetails` with `protocol: 'mcp'` or `'cua'` | The selected character's work pet |
+| Other running search / tool or command | Searching / executing in the portrait |
+| Pending without an active tool | The explicit human phase, otherwise thinking until a public answer appears, then speaking |
+| No pending run | Idle, or the host-confirmed `outcome` of `success` or `failed` |
+
+Use `category: 'search'` for a search tool. The model also recognizes exact search
+identifiers and qualified MCP and CUA tool IDs for compatible hosts. A supplied
+`runKey` must equal `pending.key`. Publish at most 32 current records in order.
+Use a distinct `callId` for concurrent invocations of the same tool. A later status supersedes the same call, falling back to a tool name only for older snapshots. Mismatched session, run and retry identities are ignored. Explicit native commands and file changes cannot activate a pet even if their names resemble MCP calls. A single tool's
+completion never implies run success. No prompt, command text, transcript history,
+Markdown fence, unstructured step, or generic running flag can select a pet.
+
+## Active portrait motion
+
+Vendor [Persona.tsx](../src/conversation/Persona.tsx), [persona-motion.ts](../src/conversation/persona-motion.ts)
+and [persona.css](../src/conversation/persona.css) together. Persona imports the stylesheet.
+Keep the host's accessible label, visible status, result and controls. Bind a stable key
+to the current instance, agent, session and profile. Leave the key unchanged while text streams.
+
+```tsx
+<Persona key={JSON.stringify([instanceId, agentId, sessionId, profile])}
+  state={state} size={40} portrait={portrait} workPet={workPet}
+  motion={isActiveHeader ? pose => localAtlases[profile]?.[pose] : undefined} />
+```
+
+`motion?: (state: PersonaState) => string | undefined` resolves a trusted local WebP URL.
+Use a pinned host asset map. Keep message content and tool parameters out of the resolver.
+Only the current session header opts in. The sidebar, empty illustration, history and
+custom avatars stay static. Without a URL or a usable decoder the state portrait or work
+pet stays visible. Blink is part of the atlas. The legacy static resolver still accepts
+`blink` for compatibility.
+
+Each of `classic`, `fold` and `chick` has one transparent still WebP atlas for each
+of `idle thinking searching executing waiting success failed speaking mcp cua`.
+Each 1536 × 1280 sheet contains 12 columns and 10 rows of 128 px cells in row-major
+order. The canvas displays cells 0–119 at a nominal 60 Hz. The two-second cycle repeats
+except for success and failed, which hold cell 119. Animation timestamps skip missed
+cells. Each uninterrupted run uses the original animation timestamp as its time
+origin. Sampling selects the nearest cell inside each two-second cycle, holding
+cell 119 until the boundary. Repeated cells on faster displays skip drawing.
+React never updates per frame. A two-entry cache shares local image decodes.
+Only a visible, intersecting header requests its current sheet. React 19 ref cleanup
+clears a retired canvas synchronously, including when a tool ends during decode.
+
+The optional `motionPreference` on Persona, Assistant and PersonalWorkbenchHeader
+defaults to `'system'` and responds to changes in the OS reduced-motion setting.
+Use `'off'` for a still without resolving or loading an atlas. Pass `'on'` only
+after the user explicitly enables animation in the app. It overrides only the
+system reduced-motion setting. Keep status text and accessible labels independent
+of the canvas in all three modes.
+
+Hidden documents and offscreen headers suspend the clock. An unplugged battery
+at or below 20% selects the still. Power detection depends on the
+host exposing the Battery Status API. Unsupported or denied battery access leaves
+the other gates in place. Views lacking canvas or intersection observation fall
+back to the still. In system mode the media query must also be supported.
+
+### Offline motion sync
+
+Run from the Assistant checkout with reviewed Studio sources available locally.
+The initial sync needs FFmpeg on PATH. It checks the Studio manifest, layout,
+byte lengths and SHA-256, then decodes all 120 cells per sheet before writing.
+Each cell must be distinct, have visible content and have transparent outer edges.
+The read-only check repeats the metadata and digest checks without decoding.
+
+```sh
+node scripts/vendor-motion.mjs ../artwork
+node scripts/vendor-motion.mjs ../artwork --check
+npm test
+npm --prefix personal-workbench test
+npm run build
+npm run archive
+```
+
+The tool copies unchanged files from `studio/portraits/motion/<profile>/<state>.webp`.
+It extracts a lossless 128 px PNG beside each WebP without resizing or recoloring.
+The poster for success and failed uses cell 119 so a still conveys the same outcome
+as completed playback. The eight looping states use cell zero. The selected header
+uses this poster while loading, with motion disabled or when decoding fails. Other slots retain
+their original static art. Desktop can use the matching PNG for the current
+`portrait` or `workPet` without changing the player. The tool records the source
+path, Studio version, WebP and PNG SHA-256 values in
+`src/brand/motion/manifest.json`. Tests and packaging require the complete
+reviewed distribution. Missing URLs or unavailable files at runtime still fall back
+to the selected static image. Static image loading and atlas decoding are independent.
+The first successful canvas paint hides the still via CSS, even if it loads later.
+Vite emits external files with relative URLs for the embedded and web entries.
+The [standalone workbench](../personal-workbench/README.md) ships the same pinned
+files in `dist/motion` and resolves the current atlas and poster relative to its ESM module.
+Consumers may override this resolver. Desktop supplies its own pinned
+local assets and only needs the three shared renderer files above for playback.
+Review transparency, identity, timing and transitions at 40 and 44 logical pixels
+in each target host before sign-off. Fixture tests do not measure delivered FPS.
+
+## Artwork and packaging
+
+Studio 0.2.0-rc.1 supplies the companion marks, lockups, tile and unchanged
+`studio/pets/{classic,fold,chick}/work.svg` drawings. The 27 transparent 256 px
+WebPs are project-supplied, first-party generated portrait derivatives. The supplied
+reference is `studio/art/sources/faces.png` with SHA-256
+`0379192d2e8979095d3f1fe43d528784266f00d6a45df8c826e17098eeead5d2`.
+See the [portrait digests](../src/brand/personas.sha256) and the [brand digests](../src/brand/dcc-buddy.sha256). No recoloring or
+external asset fetch is performed.
+
+The web archive keeps the images next to the bundled modules and uses one stylesheet.
+The standalone package embeds the same image bytes and scopes its CSS. Its host must
+allow `img-src data:`. Render tests check the 40 px header, 56 px sidebar, 72 px empty
+state and 44 px workbench slot. Live host layout, device scaling and motion still need
+visual review. The npm names, archive path, host API and legacy storage key remain
+compatible.

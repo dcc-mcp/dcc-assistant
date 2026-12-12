@@ -3,5 +3,7 @@ import './agent-ui/styles.css';
 import './cuemesh/workbench.css';
 import './conversation/conversation.css';
 import './brand.css';
+// The static host loads this same stylesheet. Scoped overrides must follow the base skin.
+import './conversation/host.css';
 import { mountAssistant } from './host.js';
 mountAssistant(document.getElementById('root')!);

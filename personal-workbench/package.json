@@ -2,7 +2,7 @@
   "name": "@dcc-mcp/personal-workbench",
   "version": "0.1.0",
   "private": true,
-  "description": "Controlled primary Desktop conversation transcript; not an assistant runtime.",
+  "description": "DCC Buddy personal conversation components for Desktop and embedded panels.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -10,13 +10,24 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
+      "types": "./dist/personal-workbench/src/index.d.ts",
       "import": "./dist/index.js"
     },
     "./styles.css": "./dist/styles.css"
   },
   "files": [
-    "dist",
+    "dist/index.js",
+    "dist/motion",
+    "dist/host-sources.md",
+    "dist/personal-workbench/src/*.d.ts",
+    "dist/src/brand/*.d.ts",
+    "dist/src/conversation/Persona.d.ts",
+    "dist/src/conversation/images.d.ts",
+    "dist/src/conversation/Gallery.d.ts",
+    "dist/src/conversation/HostTheme.d.ts",
+    "dist/src/presentation.d.ts",
+    "dist/src/agent-ui/activity-model.d.ts",
+    "dist/styles.css",
     "LICENSE",
     "NOTICE",
     "TRADEMARKS.md",
@@ -40,10 +51,11 @@
     "typescript": "5.9.3",
     "tailwindcss": "3.4.19",
     "playwright": "1.56.1",
+    "postcss": "8.5.34",
     "esbuild": "0.25.12"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tailwindcss -c tailwind.config.cjs -i ./src/styles.css -o ./dist/styles.css --minify",
+    "build": "tsc -p tsconfig.json && tailwindcss -c tailwind.config.cjs -i ./src/styles.css -o ./dist/styles.css --minify && node scripts/portraits.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:browser": "npm run build && node tests/browser.mjs"
   }
