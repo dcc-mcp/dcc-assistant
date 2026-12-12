@@ -41,7 +41,9 @@ export function Assistant({client, motionPreference}: {
   const read = useCallback(() => client ? scoped(client, client.getSnapshot()) : offline(), [client]);
   const view = useSyncExternalStore(watch, read, read);
   const session = currentSession(view);
-  const embedded = embeddedHost(view.host);
+  const preferences = view.preferences;
+  const embedded = embeddedHost(view.host && !view.host.theme && preferences
+    ? {...view.host, theme: preferences.theme} : view.host);
   const composer = useMemo(() => currentComposer(view), [view]);
   const surface = embedded?.policy.id ?? (composer ? 'desktop' : undefined);
   const [scale, chooseScale] = useReadingScale(surface);
@@ -139,6 +141,7 @@ export function Assistant({client, motionPreference}: {
     : undefined;
   const voice = session && view.dictation && client?.dictation
     ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
+        preferredLocale={preferences?.dictationLocale}
         disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
         onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
@@ -195,9 +198,11 @@ export function Assistant({client, motionPreference}: {
       locked={locked}
       onSession={id => void run({kind:'open',id}).catch(noop)}
       onNew={newChat} />}>
-    {({depth}) => <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
+    {({depth}) => <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}
+      data-chat-font={preferences?.chatFont}>
       {depth === 'normal' && fields}
       <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
+        activityDisplay={preferences?.reasoningDisplayMode}
         draft={recovered && recovered.sessionId===session?.id ? recovered : undefined}
         project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}

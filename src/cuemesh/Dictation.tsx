@@ -7,6 +7,7 @@ import { startDictation, type DraftUpdate } from './dictation-driver.js';
 
 export interface DictationProps {
   sessionId: string;
+  preferredLocale?: 'zh-CN' | 'en-US';
   capability: DictationCapability;
   transport: DictationTransport;
   disabled: boolean;
@@ -15,7 +16,7 @@ export interface DictationProps {
 
 const idle: DraftUpdate = { phase:'idle', live:'' };
 
-export function Dictation({sessionId, capability, transport, disabled, onActiveChange}: DictationProps) {
+export function Dictation({sessionId, capability, transport, disabled, onActiveChange, preferredLocale}: DictationProps) {
   const { composer } = useAui();
   const [status, setStatus] = useState(idle);
   const recording = useRef<ReturnType<typeof startDictation> | undefined>(undefined);
@@ -58,7 +59,7 @@ export function Dictation({sessionId, capability, transport, disabled, onActiveC
       return;
     }
     const id = newRecordingId();
-    const language = preferredLanguage(capability, navigator.language);
+    const language = preferredLanguage(capability, preferredLocale ?? navigator.language);
     if (!id || !language) {setStatus({...idle,error:'unavailable'});return;}
     const current = ++generation.current;
     onActive.current(true);

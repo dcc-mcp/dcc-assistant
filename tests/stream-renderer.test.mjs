@@ -38,6 +38,31 @@ test('blocks always win, including an empty array, and streaming never alters ev
   assert.doesNotMatch(empty, /ignored prose/);
 });
 
+test('ordered blocks keep their identity, activity order and only smooth the live tail', () => {
+  const blocks = [
+    {kind:'text', text:'completed paragraph'},
+    {kind:'activity', detail:{kind:'command', command:'inspect', status:'completed'}},
+    {kind:'text', text:'live tail'},
+  ];
+  const html = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'ignored', running: true, waiting: '', copy: 'copy', blocks, showDetails: false,
+  }));
+  assert.ok(html.indexOf('completed paragraph') < html.indexOf('运行了命令'));
+  assert.ok(html.indexOf('运行了命令') < html.indexOf('live tail'));
+  assert.doesNotMatch(html, /inspect|ignored/);
+});
+
+test('settled text and empty transcript snapshots stay exact', () => {
+  const settled = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'settled body', running: false, waiting: '', copy: 'copy', blocks: [],
+  }));
+  assert.doesNotMatch(settled, /settled body/);
+  const plain = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'settled body', running: false, waiting: '', copy: 'copy',
+  }));
+  assert.match(plain, /settled body/);
+});
+
 test('plain text uses the real first fragment and exact terminal frame', () => {
   const first = renderToStaticMarkup(React.createElement(ConversationReply, {
     text: 'first', running: true, waiting: 'working', copy: 'copy',

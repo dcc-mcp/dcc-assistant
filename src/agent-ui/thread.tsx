@@ -19,6 +19,7 @@ import { AgentActivityList } from "./activity.js";
 
 import { CompositionBoundary, editsText } from "./input-boundary.js";
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
+import { displayedBlocks, type ActivityDisplay } from '../conversation/preferences.js';
 import { AssistantReplyFrame, ComposerFrame, UserBubble } from '../conversation/DialogFrame.js';
 import { Gallery } from '../conversation/Gallery.js';
 import { publishedPictures, replyImagesFor, type Picture, type PublishedImage } from '../conversation/images.js';
@@ -79,6 +80,7 @@ const english: ThreadLabels = {
 };
 
 const Presentation = createContext<{
+  activityDisplay?: ActivityDisplay;
   labels?: ThreadLabels;
   runBusy?: boolean;
   mode?: ConversationMode;
@@ -90,6 +92,7 @@ const Presentation = createContext<{
 export type ComposerBehavior = Pick<ComponentProps<typeof ComposerPrimitive.Input>, 'minRows' | 'maxRows' | 'enterKeyHint' | 'onKeyDown'>;
 
 export interface AgentThreadProps {
+  activityDisplay?: ActivityDisplay;
   sessionId?: string;
   runBusy?: boolean;
   composerBehavior?: ComposerBehavior;
@@ -145,24 +148,27 @@ function UserMessage() {
 }
 
 function AssistantMessage() {
-  const { mode, author, formatTime, renderAssistantExtension, labels = english, runBusy = true } = useContext(Presentation);
+  const { mode, activityDisplay, author, formatTime, renderAssistantExtension, labels = english, runBusy = true } = useContext(Presentation);
   const messageId = useAuiState((state) => state.message.id);
   const ordinal = useAuiState(state => state.message.metadata.custom.ordinal);
   const running = useAuiState((state) => state.message.status?.type === "running");
   const text = useAuiState(state => state.message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'));
   const pictures = useMessagePictures();
   const details = useAuiState(state => state.message.metadata.custom.publicDetails);
-  const blocks = useAuiState(state => state.message.metadata.custom.blocks as TranscriptBlock[] | undefined);
-  const visible = useMemo(() => publicDetails(mode === 'coding' ? details : undefined), [mode, details]);
+  const records = useAuiState(state => state.message.metadata.custom.blocks as TranscriptBlock[] | undefined);
+  const blocks = useMemo(() => displayedBlocks(records, activityDisplay), [records, activityDisplay]);
+  const disclose = mode === 'coding' && activityDisplay !== 'hidden' && activityDisplay !== 'minimal';
+  const visible = useMemo(() => publicDetails(disclose ? details : undefined), [disclose, details]);
+  const summaries = activityDisplay === 'steps_only' ? [] : visible.summaries;
   if (!running && !text.trim() && !pictures?.length && !blocks?.length &&
-      (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
+      (!disclose || (!visible.activities.length && !summaries.length))) return null;
   return <MessagePrimitive.Root className="av-agent-assistant" data-message-id={messageId} role="group" aria-label={typeof ordinal === 'number' ? `助手回复 · ${ordinal}` : '助手回复'}>
     <AssistantReplyFrame identity={author ? <div className="av-agent-source">{author}<MessageTime /></div> : undefined}>
       <ConversationReply text={text} running={running} waiting={labels.waiting} copy={labels.copy} pictures={pictures}
-        showActivityDots={runBusy} blocks={blocks} showDetails={mode === 'coding'}
+        showActivityDots={runBusy} blocks={blocks} showDetails={disclose}
         renderDiff={detail => <AgentActivityList activities={[detail]} formatTime={formatTime} />}
-        activity={!blocks && mode === 'coding' && <>
-          {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
+        activity={!blocks && disclose && <>
+          {summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
           <AgentActivityList activities={visible.activities} formatTime={formatTime} />
         </>} />
       {!running && renderAssistantExtension?.(messageId)}
@@ -385,7 +391,7 @@ function useComposerLayout() {
 
 export function AgentThread({
   composerContent, composerActions, sendContent, onPaste, onDrop,
-  mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
+  mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
@@ -411,7 +417,7 @@ export function AgentThread({
     onCancel,
   });
 
-  return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
+  return <Presentation.Provider value={{ mode, activityDisplay, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
     <AssistantRuntimeProvider runtime={runtime}>
     <ThreadPrimitive.Root className="av-agent-thread" ref={thread}>
       <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>

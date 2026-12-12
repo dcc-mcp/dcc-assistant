@@ -53,13 +53,14 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
   return null;
 }
 
-export default function CueMeshThread({ mode, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory,
+export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
   emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior,
   composerContent, onPaste, onDrop, sendContent }:
   Pick<AgentThreadProps, 'composerContent' | 'onPaste' | 'onDrop' | 'sendContent'> & {
   composerBehavior?: ComposerBehavior;
   mode: ConversationMode;
+  activityDisplay?: AgentThreadProps['activityDisplay'];
   sessionId?: string;
   runState?: PersonaState;
   hasAlert?: boolean;
@@ -125,7 +126,7 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
 
-  return <AgentThread mode={mode} composerBehavior={composerBehavior} messages={display} pending={pending}
+  return <AgentThread mode={mode} activityDisplay={activityDisplay} composerBehavior={composerBehavior} messages={display} pending={pending}
     sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}
     enabled={canSubmit} inputEnabled={!disabled} onSend={composer ? text => context.send(text, onSend) : onSend}
     onCancel={canCancel ? onCancel : undefined}

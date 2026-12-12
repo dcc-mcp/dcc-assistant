@@ -5,6 +5,7 @@ import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
 import { ReplyStream, type HostProgress } from './reply-stream.js';
 import { workspaceCapability, workspaceId } from './workspace.js';
+import { conversationPreferences } from './conversation/preferences.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
 export type HostIntent =
@@ -55,6 +56,7 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
     (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string') : [];
   return {
     connected: true, instanceId: client.instanceId, host: {...appearance, id: surface},
+    preferences: conversationPreferences(value.preferences),
     agent, sessions, sessionId: sessionId ?? undefined, messages, pending: pending ?? undefined,
     composer: sessionId ? composerCapabilities(value.composer, client.instanceId) : undefined,
     notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,

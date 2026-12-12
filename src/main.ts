@@ -9,5 +9,6 @@ import './host-palette.css';
 import './conversation/dialog.css';
 import './conversation/transcript.css';
 import './reading.css';
+import './conversation/typography.css';
 import { mountAssistant } from './host.js';
 mountAssistant(document.getElementById('root')!);

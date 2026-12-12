@@ -1,4 +1,5 @@
 import type { DictationCapability, DictationTransport } from './dictation.js';
+import type { ConversationPreferences } from './conversation/preferences.js';
 import { hostPolicy, type HostAppearance, type HostSpecialty } from './conversation/HostTheme.js';
 import type { PublishedImage } from './conversation/images.js';
 import type { PublicDetail, HostNotice, TranscriptBlock } from './presentation.js';
@@ -28,6 +29,8 @@ export interface ViewState {
   agent?: Agent;
   /** The embedding application, independent of chat history and selected tool targets. */
   host?: HostAppearance;
+  /** Display defaults from the local workbench. They never grant a capability. */
+  preferences?: ConversationPreferences;
   sessions: readonly Session[];
   sessionId?: string;
   messages: Message[];
