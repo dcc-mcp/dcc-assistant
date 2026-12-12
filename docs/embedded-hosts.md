@@ -85,6 +85,12 @@ reply with persisted history. A missing, foreign or invalid frame falls back
 to the full snapshot. Runs carrying an explicit retry generation use full
 snapshots until the transport can match that generation as well.
 
+Ordered `pending.blocks` also use full snapshots, including an explicit empty
+array that withdraws earlier content. Text-only progress has no block positions
+or deletion markers. Publish the complete ordered sequence on each update and
+carry it into the settled message. Omit `blocks` for the cumulative text path.
+An explicit assistant message ID keeps a persisted copy from appearing twice.
+
 Only one read can be outstanding. During active output, the client requests
 the next frame after 32 ms and backs off to 128 ms across empty reads. It
 also refreshes the full view about every 1.2 seconds. Idle, hidden and
@@ -95,30 +101,27 @@ unmount function when the native document closes.
 
 ## Desktop integration
 
-The shared [theme functions](../src/conversation/HostTheme.ts) have no runtime imports. Import [host.css](../src/conversation/host.css) after the normal conversation stylesheet in the host wrapper. Both files are picked up by the existing local conversation sync. The static Assistant ZIP already bundles the CSS.
+The [shared frames](shared-conversation.md#one-dialog-across-surfaces) define
+the same dialog for every host. The Web entry imports the scoped
+[palette](../src/host-palette.css) and the shared dialog stylesheet.
+The original Studio `conversation/host.css` remains a pinned design reference.
+Its application-specific layout rules must stay out of production entries.
+The portable workbench ships the same frame styles within its own scope.
 
-```tsx
-const t = hostTheme(appearance?.id);
-const p = hostPolicy(t?.id);
-const attrs = t && p && appearance ? {
-  'data-dcc-host': t.id,
-  'data-dcc-theme': appearance.theme,
-  'data-dcc-density': t.density,
-  'data-dcc-surface': t.surface,
-  'data-dcc-input': t.input,
-  'data-dcc-dock': p.dock,
-  style: {...t.style, ...nativeHostStyle(appearance)},
-} : {};
-return <section {...attrs}>{children}</section>;
-```
+Resolve only a trusted surface with `hostPolicy`. Use `hostTheme` for color
+tokens and `nativeHostStyle` for approved overrides. Preserve the user's
+selected identity. Never use a profile's dock, input type, width, density or
+specialty to choose a different layout or assistant. Optional session fields
+are read-only and use the same collapsed context disclosure everywhere.
 
-Set these attributes only on the embedded subtree. The CSS accepts `data-dcc-slot` values `toolbar`, `header`, `panel`, `thread`, `composer` and `send` on existing controls. The host can use `hostFields(appearance)` to supply a read-only definition list in a `dc-host-fields` container. Native navigation, app branding, selected theme and saved dock geometry stay with the application.
-
-Native color names are `canvas`, `panel`, `inset`, `text`, `muted`, `line`, `accent`, `action`, `onAction`, `focus`, `link`, `success`, `warning` and `danger`. The adapter accepts opaque six-digit hex colors, a single font-family name, and a UI size between 12 and 32 logical pixels. A supplied `dpi` never scales CSS geometry. Only `fontSizeUnit: 'device-px'` converts an explicitly physical font size by multiplying it by 96 and dividing by the declared DPI. Without a valid DPI the physical override is discarded. Override paired backgrounds and text together and check their contrast. The corresponding CSS properties start with `--dcc-native-` and use kebab case. For example `onAction` maps to `--dcc-native-on-action`. Photoshop can use UXP theme variables directly. Explicit appearance values take precedence. A surrounding theme is respected when the panel has no explicit scheme. Studio values fill remaining gaps.
+Keep the IME and popover guards on the existing input. Resolve the sending
+chord through `hostSubmitMode` and `hostComposerKey`. Expose the focus action
+only when `returnHostFocus` is available and the binding is still current.
+Actions, including Stop, stay under the existing authorization checks.
 
 ## Interaction
 
-- `hostPolicy(id)` supplies a preferred dock and width in logical pixels, a compact-layout threshold, a focus destination, protected key examples and a default send mode. Use the host's own DPI scaling once. The product never moves a native panel. Wide bottom docks give the composer its own column from 560 px of conversation width. Narrow docks return to one column. Pen targets are 48 px and other primary targets at least 44 px.
+- `hostPolicy(id)` supplies a preferred dock and width in logical pixels, a compact-layout threshold, a focus destination, protected key examples and a default send mode. Use the host's own DPI scaling once. The product never moves a native panel. The dialog keeps one column and 44 px action targets, independent of dock and host ID.
 - The composer uses `enter` or `ctrlEnter` according to the host policy, and accepts a `host.submitMode` override only when the selected chord is free. Resolve the final value with `hostSubmitMode(policy, host.submitMode)` for both the keyboard and hint. In multiline mode use Ctrl or Command plus Enter to send. Shift plus Enter always inserts a newline. ComfyUI keeps its queue shortcut. No document-level shortcut listener is registered by the adapter.
 - `hostComposerKey(event, mode, hostId)` handles only an already focused composer. First let the IME, open menus and existing controls process the event. Ignore handled events, composition and key code 229. A `send` result goes through the original form and authorization guards. Repeats never send. Escape never becomes a run cancellation in an embedded composer.
 - The host can expose `returnHostFocus(instanceId, destination)` to enable the return button and Escape handoff. Revalidate the owner and supported destination in native code. The UI checks the latest instance, agent, session and host before dispatch. Without that callback there is no handoff button or fake success. Keep the Stop button available while a run is pending.

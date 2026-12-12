@@ -60,7 +60,7 @@ test('pending feedback survives first reply fragment and stop stays available in
   for(const mode of ['coding','simple']) for(const text of ['','Public fragment']) {
     const html=render({...props,mode,pending:{key:'r',input:'User request',text,publicDetails:[]},onCancel:async()=>{}});
     assert.match(html,/class="av-run-status" role="status"/); assert.match(html,/aria-label="Stop"/);
-    assert.equal(html.includes('未提供公开活动'),mode==='coding'); if(text)assert.ok(html.includes(text));
+    assert.doesNotMatch(html,/未提供公开活动/); if(text)assert.ok(html.includes(text));
   }
 });
 test('public notices permit only the owning host to communicate an approval or error message',()=>{
@@ -138,7 +138,8 @@ test('pending details omitted by the host fall back to persisted details; explic
   // Explicit empty list must still clear the published details.
   const cleared=render({...props,mode:'coding',messages,pending:{...pending,publicDetails:[]},onCancel:async()=>{}});
   assert.equal(cleared.includes(summary),false);
-  assert.ok(cleared.includes('未提供公开活动'));
+  assert.doesNotMatch(cleared,/未提供公开活动/);
+  assert.match(cleared,/av-run-status/);
 });
 test('a heading ends the paragraph so an unmatched backtick cannot hide later tags',()=>{
   const leaked='HEADING_SPAN_SENTINEL';

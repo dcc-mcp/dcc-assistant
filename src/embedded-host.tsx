@@ -1,43 +1,33 @@
 import type { KeyboardEvent } from 'react';
 import { CornerUpLeft } from 'lucide-react';
-import { hostComposerKey, hostPolicy, hostSubmitMode, hostTheme, nativeHostStyle, type HostAppearance } from './conversation/HostTheme.js';
+import { hostComposerKey, hostPolicy, hostSubmitMode, type HostAppearance } from './conversation/HostTheme.js';
+import { dialogPalette } from './dialog-palette.js';
 import type { ComposerBehavior } from './agent-ui/thread.js';
 
 /** Only a scoped client snapshot can select a host. Mono/brand controls stay native. */
 export function embeddedHost(host?: HostAppearance) {
-  const theme = hostTheme(host?.id);
   const policy = hostPolicy(host?.id);
-  if (!host || !theme || !policy) return;
+  if (!host || !policy) return;
   const mode = hostSubmitMode(policy, host.submitMode);
   const scheme = host.theme === 'dark' || host.theme === 'light' ? host.theme : undefined;
   return {
     policy, mode,
     root: {
-      'data-dcc-host': theme.id,
+      'data-dcc-host': policy.id,
       'data-dcc-theme': scheme,
-      'data-dcc-density': theme.density,
-      'data-dcc-surface': theme.surface,
-      'data-dcc-input': theme.input,
-      'data-dcc-dock': policy.dock,
       'data-dcc-submit': mode,
-      'data-dcc-specialty': policy.specialty,
-      style: {...theme.style, ...nativeHostStyle(host)},
-    },
-    layout: {
-      compactBelow: policy.compactBelow,
-      historyPercent: Math.max(18, Math.min(32, Math.round(policy.width * 60 / policy.compactBelow))),
+      style: dialogPalette(policy.id, host),
     },
   };
 }
 type Embedded = NonNullable<ReturnType<typeof embeddedHost>>;
 
-export function HostPanel({host, onReturn}: {host: Embedded; onReturn?: () => void}) {
-  const {name, panel} = host.policy;
-  return <div className="dc-host-panel" data-dcc-slot="panel">
-    <strong>{name}</strong><span>{panel}</span>
-    {onReturn && <button type="button" className="dc-host-return" onClick={onReturn}
-      aria-label={'返回 ' + name} title={'返回 ' + name + (host.policy.reserve.includes('Escape') ? '' : ' (Esc)')}><CornerUpLeft size={15} aria-hidden /></button>}
-  </div>;
+export function HostReturn({host, onReturn}: {host: Embedded; onReturn: () => void}) {
+  const label = '返回 ' + host.policy.name;
+  return <button type="button" className="dc-host-return" onClick={onReturn}
+    aria-label={label} title={label + (host.policy.reserve.includes('Escape') ? '' : ' (Esc)')}>
+    <CornerUpLeft size={16} aria-hidden />
+  </button>;
 }
 
 export function HostHint({host}: {host: Embedded}) {
@@ -54,10 +44,9 @@ export function composerAction(event: KeyboardEvent<HTMLTextAreaElement>, mode: 
 }
 
 export function composerBehavior(host: Embedded, enabled: boolean, onReturn?: () => void): ComposerBehavior {
-  const bottom = host.policy.dock === 'bottom';
   return {
-    minRows: bottom ? 1 : 2,
-    maxRows: bottom ? 4 : host.mode === 'ctrlEnter' ? 8 : 6,
+    minRows: 1,
+    maxRows: 7,
     enterKeyHint: host.mode === 'ctrlEnter' ? 'enter' : 'send',
     onKeyDown(event) {
       const action = composerAction(event, host.mode, host.policy.id);

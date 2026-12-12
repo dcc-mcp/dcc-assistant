@@ -75,8 +75,39 @@ test('the scoped stylesheet ships actual gallery, preview, focus and narrow layo
   assert.match(css,/@container \(max-width: 380px\)/);
 });
 
+test('the desktop package carries both narrow and short shared preview safeguards', async () => {
+  const css = await readFile(new URL(import.meta.resolve('@dcc-mcp/personal-workbench/styles.css')), 'utf8');
+  assert.match(css, /@media \(max-width: 230px\)[^]*\.dcc-personal-workbench \.dc-preview\[open\][^]*min-width: min\(44px, 25%\)/);
+  assert.match(css, /@media \(max-height: 230px\)[^]*\.dcc-personal-workbench \.dc-preview \.dc-preview-bar \.dc-preview-name/);
+  assert.match(css, /height: 92vh; height: 92dvh/);
+  assert.doesNotMatch(css, /^\s*\.dc-preview\b/m);
+});
+
+test('workbench uses identical frame slots across host palettes and scoped CSS',async()=>{
+  const turns=[{id:'turn',userText:'请检查',replyMarkdown:'正文',replyImages:[image]}];
+  const layouts=['maya','blender','3dsmax','houdini','unreal','aftereffects','photoshop'].map(id=>{
+    const html=paint(turns,{host:{id,theme:'light',fields:[{label:'Active',value:'One'}]},
+      assistant:{agentDisplayName:'DCC Buddy',profile:'fold',sessionId:'one'},
+      composer:h('textarea'),composerToolbar:h('button',{type:'button'},'Aa'),
+      composerActions:h('button',{type:'button'},'发送')});
+    for(const cls of ['dc-dialog-identity','dc-user-bubble','dc-assistant-reply','dc-composer-frame']){
+      assert.equal(html.split('class="'+cls+'"').length-1,1,id+' '+cls);
+    }
+    assert.match(html,/data-profile="fold"/);
+    assert.match(html,/dc-gallery/);
+    assert.match(html,/上下文 · 1/);
+    assert.doesNotMatch(html,/data-dcc-(?:dock|density|surface|input)|dc-host-panel/);
+    return html.replace(/ style="[^"]*--dcc-host-[^"]*"/g,'')
+      .replace(/ data-dcc-(?:host|submit)="[^"]+"/g,'');
+  });
+  for(const html of layouts) assert.equal(html,layouts[0]);
+  const css=await readFile(new URL(import.meta.resolve('@dcc-mcp/personal-workbench/styles.css')),'utf8');
+  assert.match(css,/\.dcc-personal-workbench \.dc-composer-frame/);
+  assert.doesNotMatch(css,/\[data-dcc-host=|dc-host-fields|dc-host-panel|data-dcc-dock/);
+});
+
 test('standalone and surface-only entry points get a visible default without pretending to be connected',()=>{
-  for (const [currentSurface,profile] of [['desktop','classic'],['mobile','classic'],['Maya','classic'],['Photoshop','fold'],['Word','chick']]) {
+  for (const [currentSurface,profile] of [['desktop','classic'],['mobile','classic'],['Maya','classic'],['Photoshop','classic'],['Word','classic']]) {
     const html=paint([],{currentSurface});
     assert.ok(html.includes('data-profile="'+profile+'"'),currentSurface);
     assert.match(html,/data-state="idle"/);
@@ -86,15 +117,15 @@ test('standalone and surface-only entry points get a visible default without pre
   assert.doesNotMatch(paint([],{header:null}), /<img /);
 });
 
-test('the bound workbench defaults to its host identity and rejects stale pending activity',()=>{
+test('host colors leave the chosen identity intact and stale pending activity stays inactive',()=>{
   const host={id:'blender',dpi:144,fontSize:24,fontSizeUnit:'device-px'};
   const active={id:'turn',runKey:'current',streaming:true,replyMarkdown:''};
   const tool={kind:'tool',status:'running',name:'Inspect',protocol:'cua'};
   const assistant={agentDisplayName:'DCC Buddy',pending:{key:'stale',publicDetails:[tool]}};
   const ordinary=paint([active],{host});
-  assert.match(ordinary,/data-profile="fold"/);
+  assert.match(ordinary,/data-profile="classic"/);
   assert.match(ordinary,/data-assistant-role="lead"/);
-  assert.match(ordinary,/data-dcc-specialty="model"/);
+  assert.doesNotMatch(ordinary,/data-dcc-specialty|data-dcc-surface/);
   assert.match(ordinary,/--dcc-native-type:16px/);
   assert.match(paint([active],{host,assistant}),/data-state="thinking"/);
   const running={...assistant,profile:'chick',role:'rig',pending:{key:'current',publicDetails:[tool]}};

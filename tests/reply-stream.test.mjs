@@ -129,3 +129,44 @@ test('a rejected progress read does not lose the active session or resend the pr
   assert.equal(reads,2);
   assert.equal(client.getSnapshot().connected,true);
 });
+
+test('ordered snapshots take over from cumulative progress through withdrawal and settlement', async t => {
+  const text = value => ({kind:'text', text:value});
+  const image = {kind:'images', images:[{name:'reference.png', mimeType:'image/png', data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]};
+  const command = {kind:'activity',detail:{kind:'command',command:'inspect',status:'completed'}};
+  const blocks = [text('Start'), image, command, text('End')];
+  const ordered = items => current({pending:{...current().pending, assistantMessageId:'answer', text:'legacy', blocks:items}});
+  const snapshots = [current(), ordered(blocks.slice(0,3)), ordered(blocks), ordered([]),
+    current({pending:undefined, messages:[{id:'answer',role:'assistant',content:'legacy',blocks:[text('Final')]}]})];
+  let full = 0, polls = 0;
+  const {client,tick} = await start(t,{
+    async read(){ return snapshots[full++]; },
+    async readProgress(){ polls++; return {...frame,text:'Start',refresh:true}; },
+    async dispatch(){ assert.fail('reads only'); },
+  });
+  await tick(32);
+  assert.deepEqual(client.getSnapshot().pending.blocks, blocks.slice(0,3));
+  for (const expected of [blocks, []]) {
+    await tick(210);
+    assert.deepEqual(client.getSnapshot().pending.blocks, expected);
+    assert.equal(client.getSnapshot().pending.text,'legacy');
+  }
+  await tick(210);
+  assert.equal(client.getSnapshot().pending,undefined);
+  assert.deepEqual(client.getSnapshot().messages, snapshots.at(-1).messages);
+  assert.equal(polls,1);
+  assert.equal(full,5);
+});
+
+test('cumulative replacement and explicit withdrawal never append to prior text', () => {
+  const stream = new ReplyStream();
+  let view = current();
+  stream.observe(offline(),view);
+  for (const text of ['first','first image','corrected','']) {
+    const next = stream.accept(view,{...frame,text});
+    assert.equal(next.pending.text,text);
+    assert.equal(next.messages,view.messages);
+    assert.equal(stream.accept(next,frame),next);
+    view = next;
+  }
+});

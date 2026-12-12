@@ -25,9 +25,55 @@ and contents. Review unexpected files manually. Desktop builds and snapshot test
 do not require a sibling checkout. After editing the Desktop AuroraView adapter,
 refresh its local file dependency using the repository's normal clean install.
 
-## Host-specific presentation
+## One dialog across surfaces
 
-Desktop and embedded panels share [HostTheme.ts](../src/conversation/HostTheme.ts) and [host.css](../src/conversation/host.css). Import the stylesheet in the embedded wrapper and scope the returned variables to that panel. An absent or unknown host keeps the standalone theme. See the [native appearance, keyboard and focus contract](embedded-hosts.md).
+Maintain the four React 19 frames in [DialogFrame.tsx](../src/conversation/DialogFrame.tsx)
+and their tokens, alignment and container rules in [dialog.css](../src/conversation/dialog.css).
+Sync both files together with the existing conversation snapshot. Each application
+imports the stylesheet once after its base styles. The workbench packaging script
+scopes the same rules to its own root. No component imports the frame CSS at runtime.
+
+| Frame | Content provided by the consumer |
+| --- | --- |
+| DialogIdentity | Existing avatar, title, live status and optional navigation controls |
+| UserBubble | User content and approved pictures |
+| AssistantReplyFrame | Optional identity, unboxed reply, activity, gallery and optional actions |
+| ComposerFrame | Existing input, optional toolbar and trailing actions |
+
+Keep a single form owner. The frame's disabled flag only styles the shell. Keep
+capability tests, submit and cancel handlers, menu ownership, paste, drop and IME
+guards in the existing editor. AgentThread and CueMeshThread accept optional
+`composerContent`, `controls`, `sendContent`, `onPaste` and `onDrop` slots.
+The workbench accepts `composer`, `composerToolbar`, `composerActions` and
+`composerDisabled`. A supplied ComposerFrame passes through unchanged.
+
+See the [appearance and keyboard contract](embedded-hosts.md). Never load a
+per-application layout or a prompt catalog to select a dialog.
+
+## One reading column
+
+Keep the single header and system font. The [Artwork reading guide](https://github.com/dcc-mcp/artwork/blob/29a830a3b32e3745afbcadd706adbb9e85d6ba18/studio/ui/reading/README.md)
+records real Maya dock sizes, the four reference interactions and the simulated
+display matrix. The parent can provide an explicit `qtDisplay` hint at mount and
+send `dcc-buddy:qt-display` to the same root on display changes. A high logical
+DPI with both device ratios equal to one indicates a physical-pixel Qt surface.
+The shared root handles that conversion once. A scaled WebView keeps its layout.
+The user's reading-size preference remains independent of both.
+
+A message or pending reply can supply an ordered `blocks` array. The public block
+kinds are `text`, `activity`, `viewed` and `images`. Use the first for a complete
+Markdown segment and the second only for a public operation summary. Run and
+attempt fields must agree with the owning message. A retry starts a new attempt.
+Omitting `blocks` retains the legacy text and image projection. An empty array
+explicitly clears the projection. Never populate it from unfiltered tool data.
+
+An explicit `viewed` block creates one collapsible horizontal strip. Thumbnail
+height stays constant as aspect ratios vary. Hover, touch, Home, End and the
+arrow keys expose overflow. `images` returns work at its original aspect ratio.
+An inline link such as `[Front view](#image-3)` opens the third public image in
+the same projected reply. An unknown fragment stays inert, including when no
+images survive validation. These references do not read from the filesystem.
+A user attachment alone cannot create an inspection receipt or start a tool.
 
 ## Images
 
@@ -50,7 +96,7 @@ scrollbars to inspect a large original. Reduced motion disables the stream pulse
 DCC Buddy uses the host's approved `agent.avatar` raster when present. The standalone
 workbench preserves its trusted React `avatar` slot. Otherwise, select `agent.profile`
 (`classic`, `fold` or `chick`), then match an exact agent ID or name. The Studio IDs
-`voxy.l`, `voxy.x` and `voxy.c` map to 小L, 小X and 小C. If no identity matches, the host policy supplies a default portrait and a display specialty. Standalone surfaces default to 小L. An explicit role stays independent from both the selected skin and the suggested specialty.
+`voxy.l`, `voxy.x` and `voxy.c` map to 小L, 小X and 小C. If no identity matches, every surface defaults to 小L. An explicit role stays independent from both the selected skin and the suggested specialty.
 These are presentation choices. They never change an agent ID, protocol role or session.
 Restored stock captions use DCC Buddy. Custom names and message text stay intact.
 

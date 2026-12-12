@@ -5,7 +5,9 @@ import './conversation/conversation.css';
 import './conversation/activity-dots.css';
 import './brand.css';
 import './cuemesh/composer.css';
-// The static host loads this same stylesheet. Scoped overrides must follow the base skin.
-import './conversation/host.css';
+import './host-palette.css';
+import './conversation/dialog.css';
+import './conversation/transcript.css';
+import './reading.css';
 import { mountAssistant } from './host.js';
 mountAssistant(document.getElementById('root')!);

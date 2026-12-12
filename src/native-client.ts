@@ -23,6 +23,8 @@ export interface HostMountOptions {
   /** Immutable application identity supplied by the verified native document bootstrap. */
   surface: string;
   appearance?: HostAppearance;
+  /** Only the owning Qt widget supplies this hint. Null resets a prior correction. */
+  qtDisplay?: {logicalDpiX: number; devicePixelRatio: number} | null;
 }
 
 const identifier = (value: unknown): value is string =>

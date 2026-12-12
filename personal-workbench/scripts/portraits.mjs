@@ -45,7 +45,7 @@ activity.walkRules(rule => {
   rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
 });
 const scoped = css.text.replace(/(^[ \t]*|,\s*)\.dc-persona\b/gm, '$1.dcc-personal-workbench .dc-persona');
-const hosts = await readFile(new URL('../../src/conversation/host.css', import.meta.url), 'utf8');
+const hosts = await readFile(new URL('../../src/host-palette.css', import.meta.url), 'utf8');
 const panel = hosts.replaceAll('[data-dcc-host', '.dcc-personal-workbench[data-dcc-host');
 // Reuse gallery, preview and copy rules, without exporting standalone chat skin or global selectors.
 const shared = postcss.parse(await readFile(new URL('../../src/conversation/conversation.css', import.meta.url), 'utf8'));
@@ -55,7 +55,17 @@ shared.walkRules(rule => {
   else rule.selectors = selectors.map(selector => '.dcc-personal-workbench ' + selector);
 });
 shared.walkAtRules(at => { if (!at.nodes?.length || at.name === 'keyframes') at.remove(); });
-await appendFile('dist/styles.css', '\n' + scoped + '\n' + activity.toString() + '\n' + shared.toString() + '\n' + panel);
+const dialog = postcss.parse(await readFile(new URL('../../src/conversation/dialog.css', import.meta.url), 'utf8'));
+dialog.walkRules(rule => {
+  rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
+});
+// The standalone package has no application entrypoint. Scope the shared
+// transcript here as well so host CSS and other conversations stay untouched.
+const transcript = postcss.parse(await readFile(new URL('../../src/conversation/transcript.css', import.meta.url), 'utf8'));
+transcript.walkRules(rule => {
+  rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
+});
+await appendFile('dist/styles.css', [scoped, activity, shared, panel, dialog, transcript].map(part => '\n' + part).join(''));
 
 // The scoped stylesheet replaces the source-only CSS import in the published types.
 const personaTypes = 'dist/src/conversation/Persona.d.ts';

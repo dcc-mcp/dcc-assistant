@@ -1,19 +1,8 @@
 /* Only the opt-in controls and explicit reading preferences extend the workspace skin. */
-.cm-workbench .cm-compact-new-chat { display: none; }
-.cm-workbench[data-compact="true"] .cm-compact-new-chat { display: inline-flex; }
-.cm-workbench .cm-reading-scale { position: relative; margin-inline-start: auto; }
-.cm-reading-scale:focus-within { outline: 2px solid var(--dc-focus); outline-offset: 2px; }
-.cm-reading-scale select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .cm-conversation[data-reading-scale="90"] { --cm-reading-scale: .9; }
 .cm-conversation[data-reading-scale="110"] { --cm-reading-scale: 1.1; }
 .cm-conversation[data-reading-scale="125"] { --cm-reading-scale: 1.25; }
 .cm-conversation[data-reading-scale="150"] { --cm-reading-scale: 1.5; }
-.cm-workbench .cm-conversation[data-reading-scale]:not([data-reading-scale="100"])
-  :is(.av-agent-user-text, .dc-reply .av-agent-reply, .av-agent-composer textarea) {
-  font-size: calc(max(14px, var(--dh-size, 14px)) * var(--cm-reading-scale));
-  line-height: 1.6;
-}
-
 .cm-composer-add { display: flex; flex-wrap: wrap; align-items: center; }
 .cm-workbench .cm-composer-add .av-agent-mention-button {
   padding: 0; min-width: var(--dh-target, 44px); min-height: var(--dh-target, 44px);
@@ -29,7 +18,7 @@
 .cm-composer-add-menu button:is(:hover:not(:disabled), [aria-pressed="true"]) {
   background: var(--dc-inset); color: var(--dc-text);
 }
-.av-agent-composer[data-composer-size] .av-agent-mention-menu {
+.dc-compose-form[data-composer-size] .av-agent-mention-menu {
   bottom: var(--av-menu-bottom); max-height: min(20rem, var(--av-menu-height));
   overflow: auto; overscroll-behavior: contain; background: var(--dc-panel);
 }
@@ -58,6 +47,6 @@
 
 /* Match the existing narrow layout on embedded Chromium without container units. */
 @supports not (height: 1dvh) {
-  .av-agent-composer[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
-  .av-agent-composer[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
+  .dc-compose-form[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
+  .dc-compose-form[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
 }

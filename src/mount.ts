@@ -1,5 +1,6 @@
 import type { AssistantClient } from './client.js';
 import { createHostClient, type HostMountOptions, type HostTransport } from './native-client.js';
+import { bindQtDisplay } from './qt-display.js';
 
 type Render = (container: Element, client?: AssistantClient) => () => void;
 
@@ -30,7 +31,10 @@ export function assistantMounts(render: Render) {
     },
     mountHostAssistant(container: Element, instanceId: string, transport: HostTransport, options: HostMountOptions) {
       const binding = createHostClient(instanceId, transport, options);
-      return mount(container, binding.client, binding.dispose);
+      let release: (() => void) | undefined;
+      const close = mount(container, binding.client, () => { release?.(); binding.dispose(); });
+      release = bindQtDisplay(container, options);
+      return close;
     },
   };
 }

@@ -1,4 +1,5 @@
-import { stripControlMarkersFromSource } from './control-markers.js';
+import { stripControlDocuments, stripControlMarkersFromSource } from './control-markers.js';
+import { publishedImages, type PublishedImage } from './conversation/images.js';
 import type { AgentActivity, AgentActivityStatus } from './agent-ui/activity-model.js';
 
 /** Only a trusted host may publish these human-readable projections. Never pass a raw model event. */
@@ -17,6 +18,17 @@ export type PublicDetail = DetailScope & (
   | { kind: 'command'; command: string; status: AgentActivityStatus; exitCode?: number; callId?: string }
   | { kind: 'diff'; path: string; patch: string; status: AgentActivityStatus });
 export type ConversationMode = 'simple' | 'coding';
+/** Ordered, host-published snapshot. Text blocks are Markdown documents, not token deltas.
+ * A viewed image is evidence of an explicit host event, never an inferred attachment. */
+export type TranscriptBlock =
+  | { kind: 'text'; text: string }
+  | { kind: 'activity'; detail: PublicDetail }
+  | { kind: 'viewed'; images: readonly PublishedImage[] }
+  | { kind: 'images'; images: readonly PublishedImage[] };
+
+export function transcriptText(blocks: readonly TranscriptBlock[]) {
+  return blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n');
+}
 export const MODE_KEY = 'dcc-assistant:conversation-mode:v1';
 export const readMode = (value: unknown): ConversationMode => value === 'coding' ? 'coding' : 'simple';
 export type HostNotice = { kind: 'approval' | 'error'; text: string };
@@ -28,6 +40,21 @@ const bounded = (value: unknown, limit: number): value is string =>
 export interface RunIdentity {
   key: string;
   attempt?: number;
+}
+
+/** Bind settled records to the owning host message, never to a block's
+ * self-declared identity, display text, or an inferred message ID. */
+export function historyIdentity(message: {
+  run_id?: string; attempt?: number; context?: {attrs?: Record<string, unknown>};
+}): RunIdentity | undefined {
+  const attrs = message.context?.attrs;
+  const key = message.run_id ?? attrs?.run_id;
+  const attempt = message.attempt ?? attrs?.attempt;
+  if (typeof key !== 'string' || !key.trim() || key.length > 256 ||
+      (attrs?.run_id !== undefined && attrs.run_id !== key) ||
+      (attrs?.attempt !== undefined && attrs.attempt !== attempt) ||
+      (attempt !== undefined && (typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0))) return;
+  return {key, attempt: typeof attempt === 'number' ? attempt : undefined};
 }
 
 export function validRun(run: RunIdentity) {
@@ -115,6 +142,91 @@ export function publicNotice(value: unknown): HostNotice | undefined {
   if ((value.kind === 'approval' || value.kind === 'error') && bounded(value.text,2048)) return {kind:value.kind,text:value.text};
 }
 
+/** Redact across block boundaries without moving surviving lines past a tool or image. */
+function publicParagraphs(values: string[]): string[] {
+  if (values.length < 2 || !values.some(text => /<|\x60{3}|~{3}|\[(?:AUTONOMY_|MEMORY_)/i.test(text))) {
+    return values.map(publicReply);
+  }
+  const lines: string[] = [];
+  const spans = values.map(text => {
+    if (lines.length) lines.push('');
+    const from = lines.length;
+    for (const line of text.replaceAll('\r\n', '\n').split('\n')) lines.push(line);
+    return {from, to: lines.length};
+  });
+  // Text blocks are independent Markdown documents. A malformed public
+  // fence cannot grant literal/code privileges to the following document.
+  const visible = publicLines(lines, new Set(spans.map(span => span.from)));
+  const parts = spans.map(({from, to}) => visible.slice(from, to).filter(line => line !== undefined).join('\n'));
+  if (!parts.some(text => /\[(?:AUTONOMY_|MEMORY_)/i.test(text))) return parts.map(stripControlMarkersFromSource);
+  // A legacy control marker may span multiple blocks. A consumed boundary
+  // must never turn its private payload into a new public paragraph.
+  let delimiter = '\uE000';
+  while (parts.some(text => text.includes(delimiter))) delimiter += delimiter;
+  const safe = stripControlDocuments(parts, '\n\n' + delimiter + '\n\n');
+  const pieces = safe.split(delimiter);
+  if (pieces.length === values.length) return pieces.map((piece, i) => {
+    if (i > 0) piece = piece.replace(/^\n\n/, '');
+    if (i < pieces.length - 1) piece = piece.replace(/\n\n$/, '');
+    return piece;
+  });
+  return values.map((_, i) => i === values.length - 1 ? pieces.join('') : '');
+}
+
+/** Only the projected snapshot may be passed to a third-party store, copied or quoted.
+ * Missing blocks retain the legacy route. An explicit empty snapshot clears it. */
+export function projectTranscript(value: unknown, sessionId?: string, run?: RunIdentity, busy = true):
+  TranscriptBlock[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || (run && !validRun(run))) return [];
+  const inScope = (entry: unknown): entry is Record<string, unknown> => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const fields = entry as Record<string, unknown>;
+    return matchesSession(fields, sessionId) &&
+      (fields.runKey === undefined || fields.runKey === run?.key) &&
+      (fields.run_id === undefined || fields.run_id === run?.key) &&
+      (fields.attempt === undefined || fields.attempt === run?.attempt);
+  };
+  const records = value.filter(entry => inScope(entry) && Object.hasOwn(entry, 'kind'));
+  const details = records.flatMap(entry => entry.kind === 'activity' && Object.hasOwn(entry, 'detail') ? [entry.detail] : []);
+  const allowed = new Set(run ? currentDetails({...run, publicDetails: details}, sessionId) : details.slice(0, 32));
+  const body = records.filter(entry => entry.kind === 'text' && Object.hasOwn(entry, 'text') && typeof entry.text === 'string');
+  const paragraphs = publicParagraphs(body.map(entry => entry.text));
+  let paragraph = 0, remaining = 8 * 1024 * 1024, slots = 12;
+  const result: TranscriptBlock[] = [];
+  for (const entry of records) {
+    if (entry.kind === 'text' && Object.hasOwn(entry, 'text') && typeof entry.text === 'string') {
+      const text = paragraphs[paragraph++];
+      if (text.trim()) result.push({kind: 'text', text});
+    } else if ((entry.kind === 'viewed' || entry.kind === 'images') && slots && Object.hasOwn(entry, 'images')) {
+      // Reject contradictory scope before publishedImages strips metadata.
+      const candidates = Array.isArray(entry.images) ? entry.images.slice(0, 12).filter(inScope) : [];
+      const images = publishedImages(candidates).filter(image => {
+        if (!slots || image.data.length > remaining) return false;
+        remaining -= image.data.length;
+        slots--;
+        return true;
+      });
+      if (images.length) result.push({kind: entry.kind, images});
+    } else if (entry.kind === 'activity' && Object.hasOwn(entry, 'detail') && allowed.delete(entry.detail)) {
+      const detail = entry.detail;
+      if (!detail || typeof detail !== 'object' || !matchesSession(detail, sessionId)) continue;
+      if (!run && (detail.runKey !== undefined || detail.run_id !== undefined || detail.attempt !== undefined)) continue;
+      const {activities, summaries} = publicDetails([detail], sessionId);
+      if (summaries.length) {
+        const text = publicReply(summaries[0]);
+        if (text.trim()) result.push({kind: 'activity', detail: {kind: 'summary', text}});
+      }
+      const item = activities[0];
+      if (!item || ((!run || !busy) && (item.status === 'running' || item.status === 'pending'))) continue;
+      if (item.kind === 'diff') {
+        if (item.path) result.push({kind: 'activity', detail: {kind:'diff', status:item.status, patch:item.patch, path:item.path}});
+      } else result.push({kind:'activity', detail:item});
+    }
+  }
+  return result;
+}
+
 // The producer MUST send only final/streamed user-visible response text. Private provider streams
 // are not an input to this UI. Drop legacy fenced envelopes, even malformed/incomplete ones,
 // instead of interpreting them as authorization to expose tools, model state, or raw JSON.
@@ -133,11 +245,16 @@ type Block = 'omit' | 'verbatim' | 'blank' | 'prose';
  * headings, blank lines and block starts delimit paragraphs so an inline span cannot cross them.
  * A run of indented lines stays one code block until a non-indented line arrives.
  */
-function blocks(lines: string[]): {kind: Block[]; paragraph: number[]} {
+function blocks(lines: string[], starts?: ReadonlySet<number>): {kind: Block[]; paragraph: number[]} {
   const kind: Block[] = [], paragraph: number[] = [];
   let fence: {char: string, length: number, omit: boolean} | null = null;
   let indented = false, blank = true, next = true, id = -1;
   for (const line of lines) {
+    if (starts?.has(kind.length) && !fence?.omit) {
+      fence = null;
+      indented = false;
+      blank = next = true;
+    }
     if (fence) {
       kind.push(fence.omit ? 'omit' : 'verbatim');
       paragraph.push(-1);
@@ -251,11 +368,18 @@ function thoughtRanges(lines: string[], kind: Block[], starts: number[], spans: 
 
 export function publicReply(text: string): string {
   if (typeof text !== 'string') return '';
+  // No possible private fence, envelope or control marker. This is the hot
+  // path for ordinary streamed text, including long wrapped paths.
+  if (!/[<\x60~\[]/.test(text)) return text.replaceAll('\r\n', '\n');
   const lines = text.replaceAll('\r\n', '\n').split('\n');
+  return stripControlMarkersFromSource(publicLines(lines).filter(line => line !== undefined).join('\n'));
+}
+
+function publicLines(lines: string[], documents?: ReadonlySet<number>): (string | undefined)[] {
   const starts: number[] = [];
   let total = 0;
   for (const line of lines) { starts.push(total); total += line.length + 1; }
-  const {kind, paragraph} = blocks(lines);
+  const {kind, paragraph} = blocks(lines, documents);
 
   // Code spans are literal, so resolve them once; thought tags outside them decide what to hide.
   // Merging and sorting every range keeps the monotonic cursors correct even with nesting.
@@ -263,7 +387,7 @@ export function publicReply(text: string): string {
   const {tags, hidden} = thoughtRanges(lines, kind, starts, spans, total);
   const deletions = mergeRanges([...hidden, ...tags]);
 
-  const output: string[] = [];
+  const output = new Array<string | undefined>(lines.length);
   let di = 0, hi = 0; // monotonic cursors over the disjoint, sorted deletion / hidden ranges
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], from = starts[i], to = from + line.length;
@@ -271,7 +395,7 @@ export function publicReply(text: string): string {
     while (hi < hidden.length && hidden[hi].end <= from) hi++;
     const wholeHidden = hi < hidden.length && hidden[hi].start <= from && hidden[hi].end >= to;
     if (kind[i] === 'omit' || wholeHidden) continue;
-    if (kind[i] !== 'prose') { output.push(line); continue; }
+    if (kind[i] !== 'prose') { output[i] = line; continue; }
     let shown = '', cursor = from;
     for (let j = di; j < deletions.length && deletions[j].start < to; j++) {
       const d = deletions[j], s = Math.max(d.start, from), e = Math.min(d.end, to);
@@ -279,7 +403,7 @@ export function publicReply(text: string): string {
       cursor = Math.max(cursor, e);
     }
     shown += line.slice(cursor - from);
-    if (shown || !wholeHidden) output.push(shown);
+    output[i] = shown;
   }
-  return stripControlMarkersFromSource(output.join('\n'));
+  return output;
 }
