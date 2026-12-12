@@ -41,6 +41,36 @@
 .cm-workbench .cm-mode-picker select { min-height: var(--dcc-target, 44px); background: var(--dc-panel); color: var(--dc-text); }
 .cm-workbench.av-agent-workspace :focus-visible { outline-color: var(--dc-focus); }
 .cm-workbench .cm-notice { border-color: var(--dc-warning); }
+.cm-workbench .cm-chat-header > .dc-dialog-identity { width: 100%; }
+.cm-workbench .dc-dialog-title .cm-title-button {
+  font: inherit; white-space: normal; overflow-wrap: anywhere; overflow: visible;
+}
+.cm-workbench .cm-empty { color: var(--dc-muted); padding: 12px; font-size: 14px; line-height: 1.6; }
+.cm-workbench .dc-host-return {
+  display: inline-grid; place-items: center; background: transparent; color: var(--dc-muted); border-radius: 8px;
+}
+.cm-workbench .dc-host-return:hover { background: var(--dc-inset); color: var(--dc-text); }
+.cm-workbench .dc-host-hint { display: flex; flex-wrap: wrap; gap: 4px 8px; color: var(--dc-muted); font-size: 12px; }
+.cm-workbench .dc-host-hint kbd { color: var(--dc-text); font: inherit; }
+.cm-workbench .dc-compose-form { position: relative; min-width: 0; }
+.cm-workbench .dc-compose-form textarea {
+  display: block; width: 100%; resize: none; padding: 4px; min-width: 0;
+  max-height: min(10rem, 32dvh); background: transparent; border: 0; overflow-wrap: anywhere;
+}
+.cm-workbench .av-agent-thread .dc-compose-form textarea:focus-visible { outline: none; }
+.cm-workbench .dc-compose-form .dc-composer-frame:focus-within {
+  outline: 2px solid var(--dc-focus); outline-offset: 2px;
+}
+.cm-workbench .av-agent-thread .av-agent-controls { gap: 4px; flex-wrap: wrap; }
+.cm-workbench .av-agent-navigation button { min-block-size: 44px; min-inline-size: 44px; }
+.cm-workbench .dc-user-message { min-width: 0; }
+.cm-workbench .dc-dialog-status .cm-connection-status { font-size: inherit; white-space: normal; }
+.cm-workbench .dc-dialog-status .cm-identity-detail { overflow-wrap: anywhere; }
+.cm-workbench .av-agent-thread .dc-reply .dc-copy { min-height: 44px; min-width: 44px; }
+@container (max-width: 420px) {
+  .cm-workbench .dc-host-newline { display: none; }
+  .cm-workbench .av-workspace-toolbar .av-agent-navigation { gap: 2px; min-width: 0; padding: 0; }
+}
 @container (max-width: 640px) {
   .dcc-buddy-lockup { display: none; }
 }

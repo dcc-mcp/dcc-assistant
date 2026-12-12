@@ -127,7 +127,7 @@ test('offline fixture exercises local pins, Vite URL resolution and the single a
     publicDetails: [{kind: 'tool', protocol: 'mcp', name: 'inspect', status: 'running'}]}}]) {
     const html = render(patch);
     assert.equal(html.match(/<canvas/g)?.length, 1);
-    assert.match(html, /class="cm-conversation-identity"[^]*?<canvas[^]*?<\/header>/);
+    assert.match(html, /class="dc-dialog-identity"[^]*?<canvas[^]*?<\/header>/);
     assert.doesNotMatch(html.replace(/<header[^]*?<\/header>/g, ''), /<canvas|data-state="mcp"/);
     assert.ok(urls.every(url => !html.includes(url)));
   }

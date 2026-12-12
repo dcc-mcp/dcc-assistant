@@ -22,24 +22,40 @@ try {
     return route.fulfill({contentType:resource[0]+';charset=utf-8',body:resource[1]});
   });
   await page.goto(base);
-  const article=page.locator('article'), disclosure=article.getByRole('button',{name:/正在核验/});
+  const content=page.locator('.dcc-personal-workbench');
+  const header=content.locator('header.dcc-dialog-header');
+  const portrait=header.locator('.dc-dialog-avatar .dc-persona');
+  const article=content.locator('article'), disclosure=article.getByRole('button',{name:/正在核验/});
   await disclosure.waitFor(); assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
-  await disclosure.click(); await article.getByText('mesh.ma',{exact:true}).waitFor();
+  assert.equal(await portrait.getAttribute('data-state'),'speaking');
+  await disclosure.click(); assert.equal(await disclosure.getAttribute('aria-expanded'),'true');
+  await article.getByText('mesh.ma',{exact:true}).waitFor();
   await article.getByRole('button',{name:/查看思考过程/}).click(); await article.getByText('Public progress note',{exact:true}).waitFor();
   assert.equal(await article.getByText('引用回复',{exact:true}).count(),0);
   await page.locator('#finish').click(); await article.getByRole('heading',{name:'Summary'}).waitFor();
-  assert.equal(await article.getByRole('button',{name:/已核验/}).getAttribute('aria-expanded'),'true');
+  assert.equal(await portrait.getAttribute('data-state'),'idle');
+  const completed=article.getByRole('button',{name:/已核验/});
+  assert.equal(await completed.getAttribute('aria-expanded'),'true');
+  await completed.click();
+  assert.equal(await completed.getAttribute('aria-expanded'),'false');
+  await article.getByText('mesh.ma',{exact:true}).waitFor({state:'hidden'});
   await article.hover(); await article.getByRole('button',{name:'引用回复',exact:true}).click();
   assert.equal(await page.locator('output').textContent(),'quote: '+('# Summary\n\n'+'x'.repeat(160)).slice(0,140));
-  await article.getByRole('button',{name:'复制回复',exact:true}).click(); await article.getByText('已复制 ✓',{exact:true}).waitFor();
-  assert.ok((await page.locator('output').textContent()).startsWith('copy: # Summary'));
+  const copy=article.getByRole('button',{name:'复制回复',exact:true});
+  await copy.click();
+  await copy.locator('[aria-live="polite"]').filter({hasText:/^已复制$/}).waitFor({state:'attached'});
+  assert.equal(await page.locator('output').textContent(),
+    'copy: # Summary\n\n'+'x'.repeat(160)+'\n\n![frame](https://example.invalid/private) [inspect](dcc://scene)');
   await article.getByRole('button',{name:'在右侧容器展开'}).click(); assert.equal(await page.locator('output').textContent(),'report: Summary');
-  await page.getByRole('button',{name:/对话/}).click(); assert.equal(await page.locator('output').textContent(),'sidebar');
+  await header.getByRole('button',{name:/^对话 · /}).click(); assert.equal(await page.locator('output').textContent(),'sidebar');
   await page.getByRole('button',{name:'加载更早历史消息'}).click(); await page.getByRole('heading',{name:'Earlier'}).waitFor();
   assert.equal(await page.locator('article').count(),2);
-  const content=page.locator('.dcc-personal-workbench');
   assert.equal(await content.locator('a[href],img:not(header .dc-persona-stage > img[src^="data:image/webp;base64,"]),iframe,video,form').count(),0);
   assert.equal(await content.locator('header .dc-persona-stage > img').count(), 1);
+  assert.equal(await portrait.locator('.dc-persona-stage > img.dc-persona-frame').count(), 1);
+  assert.equal(await content.locator('canvas').count(), 0); // No scoped session in this fixture.
+  const channels=header.locator('button[aria-label="频道"]');
+  assert.equal(await channels.isDisabled(),true);
   assert.equal(await page.locator('#outside').isVisible(),true); // Tailwind utility does not leak.
   const color = await content.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.locator('#theme').click(); assert.notEqual(await content.evaluate(el => getComputedStyle(el).backgroundColor),color);

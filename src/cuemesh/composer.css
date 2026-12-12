@@ -1,33 +1,22 @@
 /* Only the opt-in controls and explicit reading preferences extend the workspace skin. */
-.cm-workbench .cm-compact-new-chat { display: none; }
-.cm-workbench[data-compact="true"] .cm-compact-new-chat { display: inline-flex; }
-.cm-workbench .cm-reading-scale { position: relative; margin-inline-start: auto; }
-.cm-reading-scale:focus-within { outline: 2px solid var(--dc-focus); outline-offset: 2px; }
-.cm-reading-scale select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .cm-conversation[data-reading-scale="90"] { --cm-reading-scale: .9; }
 .cm-conversation[data-reading-scale="110"] { --cm-reading-scale: 1.1; }
 .cm-conversation[data-reading-scale="125"] { --cm-reading-scale: 1.25; }
 .cm-conversation[data-reading-scale="150"] { --cm-reading-scale: 1.5; }
-.cm-workbench .cm-conversation[data-reading-scale]:not([data-reading-scale="100"])
-  :is(.av-agent-user-text, .dc-reply .av-agent-reply, .av-agent-composer textarea) {
-  font-size: calc(max(14px, var(--dh-size, 14px)) * var(--cm-reading-scale));
-  line-height: 1.6;
-}
-
 .cm-composer-add { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 /* Measure the actual composer, including in CEF without container queries.
    The primary controls stay on one line at the narrowest supported size.
    Secondary tools are always available through the + menu. */
-.cm-workbench .av-agent-composer[data-composer-size] .av-agent-composer-footer {
+.cm-workbench .dc-compose-form[data-composer-size] .dc-composer-bottom {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
 }
-.cm-workbench .av-agent-composer[data-composer-size] .av-agent-controls { gap: 6px; }
-.cm-workbench .av-agent-composer[data-composer-size] .av-agent-send { flex: none; }
-.cm-workbench .av-agent-composer[data-composer-size] .cm-composer-add { max-width: 100%; }
-.cm-workbench .av-agent-composer[data-composer-size] .cm-skill-trigger { width: auto; }
-.cm-workbench .av-agent-composer[data-composer-size] .dc-host-hint { white-space: nowrap; }
-.cm-workbench .av-agent-composer[data-composer-hint="none"] :is(.dc-host-hint, .dc-hint),
-.cm-workbench .av-agent-composer[data-composer-hint="send"] .dc-host-newline { display: none; }
+.cm-workbench .dc-compose-form[data-composer-size] .av-agent-controls { gap: 6px; }
+.cm-workbench .dc-compose-form[data-composer-size] .av-agent-send { flex: none; }
+.cm-workbench .dc-compose-form[data-composer-size] .cm-composer-add { max-width: 100%; }
+.cm-workbench .dc-compose-form[data-composer-size] .cm-skill-trigger { width: auto; }
+.cm-workbench .dc-compose-form[data-composer-size] .dc-host-hint { white-space: nowrap; }
+.cm-workbench .dc-compose-form[data-composer-hint="none"] :is(.dc-host-hint, .dc-hint),
+.cm-workbench .dc-compose-form[data-composer-hint="send"] .dc-host-newline { display: none; }
 .cm-inspection { display: grid; gap: 4px; min-width: 0; max-height: 10rem; overflow: auto; }
 .cm-inspection p { margin: 0; color: var(--dc-muted); font-size: 12px; overflow-wrap: anywhere; }
 .cm-inspection label { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 4px; align-items: center; font-size: 12px; }
@@ -39,7 +28,7 @@
 .av-agent-project { display: inline-flex; max-width: 100%; width: fit-content; align-items: center; min-width: 0; }
 .av-agent-project button, .cm-dictation-button, .cm-dictation-popover button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0;
-  min-height: 32px; padding: 4px 6px; color: var(--dc-secondary); cursor: pointer;
+  min-height: 32px; padding: 4px 6px; color: var(--dc-secondary, var(--dc-muted)); cursor: pointer;
   font-size: 12px; border-radius: var(--dh-radius, 8px); line-height: 1.5;
 }
 .av-agent-project svg, .av-agent-project-clear, .cm-dictation-button { flex: none; }
@@ -74,7 +63,7 @@
 .cm-composer-add-menu button:is(:hover:not(:disabled), [aria-pressed="true"]) {
   background: var(--dc-inset); color: var(--dc-text);
 }
-.av-agent-composer[data-composer-size] .av-agent-mention-menu {
+.dc-compose-form[data-composer-size] .av-agent-mention-menu {
   bottom: var(--av-menu-bottom); max-height: min(20rem, var(--av-menu-height));
   overflow: auto; overscroll-behavior: contain; background: var(--dc-panel);
 }
@@ -103,13 +92,13 @@
 
 /* Match the existing narrow layout on embedded Chromium without container units. */
 @supports not (height: 1dvh) {
-  .av-agent-composer[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
-  .av-agent-composer[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
+  .dc-compose-form[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
+  .dc-compose-form[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
 }
 
 /* Collapse optional direct shortcuts before the voice or stop controls. */
-.cm-workbench .av-agent-composer[data-composer-size="medium"] .cm-file-shortcut { display: none; }
-.cm-workbench .av-agent-composer[data-composer-size="mini"] .cm-composer-add .av-agent-mention-button:disabled:not(:first-child) { display: none; }
+.cm-workbench .dc-compose-form[data-composer-size="medium"] .cm-file-shortcut { display: none; }
+.cm-workbench .dc-compose-form[data-composer-size="mini"] .cm-composer-add .av-agent-mention-button:disabled:not(:first-child) { display: none; }
 
 .cm-reconnected { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; color: var(--dc-muted); line-height: 1.5; }
 .cm-reconnected button { color: var(--dc-link); min-height: 32px; cursor: pointer; }

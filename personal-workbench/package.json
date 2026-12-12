@@ -25,6 +25,7 @@
     "dist/personal-workbench/src/*.d.ts",
     "dist/src/brand/*.d.ts",
     "dist/src/conversation/Persona.d.ts",
+    "dist/src/conversation/DialogFrame.d.ts",
     "dist/src/conversation/images.d.ts",
     "dist/src/conversation/Gallery.d.ts",
     "dist/src/conversation/HostTheme.d.ts",

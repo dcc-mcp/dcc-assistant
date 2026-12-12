@@ -1,7 +1,7 @@
 import type { HostPolicy, HostSpecialty } from '../conversation/HostTheme.js';
 import { publishedImages, replyImagesFor, type PublishedImage } from '../conversation/images.js';
 import type { PersonaState } from '../conversation/Persona.js';
-import { currentDetails, publicReply, validRun, type PublicDetail } from '../presentation.js';
+import { currentDetails, projectTranscript, publicReply, validRun, type PublicDetail, type TranscriptBlock } from '../presentation.js';
 
 export type AssistantProfile = 'classic' | 'fold' | 'chick';
 export type RunPhase = 'thinking' | 'searching' | 'executing' | 'waiting' | 'speaking';
@@ -19,6 +19,7 @@ export function isBusyState(state: PersonaState) {
 
 /** Only the host's current, authorized run can supply active operations. */
 export interface PortraitPending {
+  blocks?: readonly TranscriptBlock[];
   key: string;
   attempt?: number;
   phase?: RunPhase;
@@ -123,6 +124,19 @@ export function personaState({ pending, notice, outcome, sessionId, messages = [
   if (activity) return activity;
   switch (pending.phase) {
     case 'thinking': case 'searching': case 'executing': case 'speaking': return pending.phase;
+  }
+  const blocks = projectTranscript(pending.blocks, sessionId, pending);
+  if (blocks) {
+    // Only the existing currentDetails path can authorize a working pet.
+    // Transcript-only calls can indicate generic execution, never protocol.
+    if (pending.publicDetails === undefined) {
+      const calls = blocks.flatMap(block => block.kind === 'activity' &&
+        (block.detail.kind === 'tool' || block.detail.kind === 'command') ? [block.detail.status] : []);
+      if (calls.includes('running')) return 'executing';
+      if (calls.at(-1) === 'failed') return 'failed';
+      if (calls.at(-1) === 'pending') return 'waiting';
+    }
+    return blocks.some(block => block.kind === 'text' || block.kind === 'images') ? 'speaking' : 'thinking';
   }
   const visible = (pending.text && publicReply(pending.text).trim()) || publishedImages(replyImagesFor(pending, messages)).length;
   return visible ? 'speaking' : 'thinking';

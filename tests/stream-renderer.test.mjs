@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFile} from 'node:fs/promises';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {
@@ -24,6 +23,32 @@ test('small live deltas and exact final text are shown immediately', () => {
   assert.match(settled, /final/);
   assert.match(settled, /final \*\*answer\*\*/);
   assert.match(settled, /aria-label="copy"/);
+});
+
+test('blocks always win, including an empty array, and streaming never alters evidence', () => {
+  const blocks = [{kind:'activity', detail:{kind:'command', command:'render --frame 42', status:'running', exitCode:0}}];
+  const html = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'streamed prose', running: true, waiting: '', copy: 'copy', blocks, showDetails: false,
+  }));
+  assert.match(html, /正在运行命令/);
+  assert.doesNotMatch(html, /render --frame 42|streamed prose/);
+  const empty = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'ignored prose', running: true, waiting: '', copy: 'copy', blocks: [],
+  }));
+  assert.doesNotMatch(empty, /ignored prose/);
+});
+
+test('plain text uses the real first fragment and exact terminal frame', () => {
+  const first = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'first', running: true, waiting: 'working', copy: 'copy',
+  }));
+  assert.match(first, /first/);
+  assert.match(first, /working/);
+  const final = renderToStaticMarkup(React.createElement(ConversationReply, {
+    text: 'first then final', running: false, waiting: '', copy: 'copy',
+  }));
+  assert.match(final, /first then final/);
+  assert.match(final, /aria-label="copy"/);
 });
 
 test('large bursts pace React commits and never exceed the delivered text', () => {
@@ -63,20 +88,8 @@ test('unicode boundaries and throttling schedule follow the Desktop contract', (
   assert.equal(alignRevealBoundary('Render pipeline verified', 10, 24, true), 16);
   const astral = `a\u{1D165}bcdef`;
   assert.equal(alignRevealBoundary(astral, 1, astral.length, false), 3);
-  assert.deepEqual(planThrottledCommit(0, 500, 160), {immediate: true});
-  assert.deepEqual(planThrottledCommit(500, 540, 160), {immediate: false, delayMs: 120});
-  assert.deepEqual(planThrottledCommit(500, 660, 160), {immediate: true});
-});
-
-test('streaming hooks only reveal appended text and respect reduced motion or SSR', async () => {
-  const smooth = await readFile(new URL('../src/conversation/useSmoothStreamedText.ts', import.meta.url), 'utf8');
-  const throttle = await readFile(new URL('../src/conversation/useThrottledStreamingValue.ts', import.meta.url), 'utf8');
-  const reply = await readFile(new URL('../src/conversation/Reply.tsx', import.meta.url), 'utf8');
-  assert.match(smooth, /prefers-reduced-motion: reduce/);
-  assert.match(smooth, /document\.hidden/);
-  assert.match(smooth, /text\.length < emittedRef\.current/);
-  assert.match(smooth, /!text\.startsWith\(targetTextRef\.current\.slice\(0, emittedRef\.current\)\)/);
-  assert.match(throttle, /planThrottledCommit/);
-  assert.match(reply, /appending \? markdownText : visible/);
-  assert.match(reply, /useSmoothStreamedText\(settled, running\)/);
+  assert.deepEqual(planThrottledCommit(0, 500, 48), {immediate: true});
+  assert.deepEqual(planThrottledCommit(500, 524, 48), {immediate: false, delayMs: 24});
+  assert.deepEqual(planThrottledCommit(500, 548, 48), {immediate: true});
+  assert.deepEqual(planThrottledCommit(500, 548, 80), {immediate: false, delayMs: 32});
 });

@@ -332,8 +332,27 @@
   --dc-action: var(--dcc-link);
   --dc-focus: var(--dcc-link);
 }
-.dcc-personal-workbench .dcc-request-media { width: min(88%, 38rem); min-width: 0; }
-.dcc-personal-workbench .dcc-request-media .dc-gallery[data-columns="1"] .dc-thumb { justify-self: end; }
+.dcc-personal-workbench .dcc-dialog-header {
+  flex: none; padding: 8px 12px; border-bottom: 1px solid var(--dcc-divider);
+}
+.dcc-personal-workbench .dcc-dialog-header button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 44px; min-height: 44px; border-radius: 8px; color: var(--dcc-secondary);
+}
+.dcc-personal-workbench .dcc-dialog-header .dcc-profile-trigger {
+  justify-content: flex-start; color: var(--dcc-text); text-align: start;
+  overflow-wrap: anywhere; max-width: 100%; min-height: 44px;
+}
+.dcc-personal-workbench .dcc-dialog-header button:hover:enabled { background: var(--dcc-hover); }
+.dcc-personal-workbench .dcc-dialog-header button:disabled:not(.dcc-profile-trigger) { display: none; }
+.dcc-personal-workbench .dcc-dialog-header svg { flex: none; }
+.dcc-personal-workbench .dcc-message-actions button { min-width: 44px; min-height: 44px; }
+.dcc-personal-workbench > .dc-composer-frame { margin: 8px 12px 12px; flex: none; }
+.dcc-personal-workbench .dc-composer-content textarea { display: block; width: 100%; max-width: 100%; color: inherit; background: transparent; }
+.dcc-personal-workbench .dc-reply-content > * + * { margin-top: 6px; }
+@container (max-width: 540px) {
+  .dcc-personal-workbench .dcc-dialog-header .dcc-action-caption { display: none; }
+}
 .dcc-personal-workbench .dc-preview-bar button { white-space: nowrap; }
 .dcc-personal-workbench .dc-stage { min-width: 0; }
 .dcc-personal-workbench .dc-gallery .dc-caption { color: var(--dc-muted); }

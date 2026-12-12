@@ -44,10 +44,11 @@ export class ReplyStream {
 
   private eligible(view: ViewState) {
     // Older native frames do not carry a retry generation. If the host uses
-    // attempts, only generation-capable hosts with an explicit third argument
-    // may use partial reads. Every accepted frame is matched below.
+    // attempts, require an explicit generation-capable transport.
+    // A cumulative string cannot describe the order or removal of published
+    // blocks. Even [] is authoritative and must never revive legacy text.
     return !this.fallback && view.connected && !!view.sessionId && !!view.pending?.key &&
-      (this.attempts || view.pending.attempt == null) && !view.outcome;
+      (this.attempts || view.pending.attempt == null) && view.pending.blocks === undefined && !view.outcome;
   }
 
   canRead(view: ViewState) {

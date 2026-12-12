@@ -3,13 +3,14 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 /** Layout only. The caller owns the draft, transport, capabilities and submit policy. */
-export function AgentComposerFooter({ controls, children }: {
+export function AgentComposerFooter({ controls, children, classes }: {
   controls?: ReactNode;
   children: ReactNode;
+  classes?: { root?: string; controls?: string; actions?: string };
 }) {
-  return <div className="av-agent-composer-footer" data-dcc-slot="toolbar">
-    <div className="av-agent-controls">{controls}</div>
-    <div className="av-agent-composer-actions">{children}</div>
+  return <div className={classes?.root ?? "av-agent-composer-footer"} data-dcc-slot="toolbar">
+    <div className={classes?.controls ?? "av-agent-controls"}>{controls}</div>
+    <div className={classes?.actions ?? "av-agent-composer-actions"}>{children}</div>
   </div>;
 }
 

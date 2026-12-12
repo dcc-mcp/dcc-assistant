@@ -60,3 +60,11 @@ test('text focus has one shell edge, without suppressing menu and button focus',
   assert.match(host,/:is\(button, input, select, \[tabindex\]\):focus-visible\s*\{[^}]*outline:/);
   assert.match(theme,/forced-colors:\s*active/);
 });
+
+
+test('the shipped reading layout uses only the outer field to indicate text focus',async()=>{
+  const css = await readFile(new URL('../src/reading.css',import.meta.url),'utf8');
+  assert.match(css,/\.dc-composer-frame:focus-within\s*\{[^}]*border-color: var\(--dc-focus\)/);
+  assert.match(css,/\.dc-composer-frame textarea:focus \{ outline: none; \}/);
+  assert.doesNotMatch(css,/:has\(textarea:focus-visible\)\s*\{[^}]*outline:\s*2px/);
+});

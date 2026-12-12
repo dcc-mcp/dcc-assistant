@@ -8,14 +8,14 @@ import { act } from '../.test-build/client.js';
 import { catalog, desktop } from './host-ids.mjs';
 
 test('every catalog host resolves without installing vendor libraries or guessing unknown hosts', async () => {
-  const css = await readFile(new URL('../src/conversation/host.css',import.meta.url),'utf8');
-  assert.doesNotMatch(css, /:root|@import|url\(|--dcc-brand/);
+  const css = await readFile(new URL('../src/host-palette.css',import.meta.url),'utf8');
+  assert.doesNotMatch(css, /:root|@import|url\(|--dcc-brand|\[data-dcc-host=|data-dcc-dock/);
   const ids = new Set();
   for (const id of [...catalog, ...desktop]) {
     const p = hostTheme(id);
     ids.add(p.id);
     assert.equal(p.id, id === 'roblox' ? 'roblox-studio' : id);
-    assert.ok(css.includes('[data-dcc-host="' + p.id + '"]'), p.id);
+    assert.equal(embeddedHost({id}).root['data-dcc-host'],p.id);
     assert.ok(['regular','compact'].includes(p.density));
     assert.ok(p.surface && p.input);
     assert.ok(Object.keys(p.style).every(name => name.startsWith('--dcc-host-')));
@@ -46,8 +46,8 @@ test('DPI applies once, and only to values explicitly supplied in physical pixel
     const logical = embeddedHost({id:'maya',dpi,fontSize:16});
     assert.equal(physical.root.style['--dcc-native-type'],'16px');
     assert.equal(logical.root.style['--dcc-native-type'],'16px');
-    assert.equal(physical.root.style['--dcc-host-target'],'44px');
-    assert.equal(physical.layout.compactBelow,logical.layout.compactBelow);
+    assert.equal(physical.root.style['--dcc-host-target'],undefined);
+    assert.equal(physical.layout,undefined);
   }
   for (const dpi of [0,Infinity,NaN,'144',-96,undefined]) {
     assert.deepEqual(nativeHostStyle({id:'maya',dpi,fontSize:24,fontSizeUnit:'device-px'}),{});

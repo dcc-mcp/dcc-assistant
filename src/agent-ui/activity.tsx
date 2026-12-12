@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight, Copy, FileDiff, Terminal, Wrench } from 'lucide-react';
 import type {
   AgentActivity,
   AgentActivityStatus,
@@ -174,13 +175,13 @@ function ActivityCard({
     ? !!(activity.cwd || activity.output || activity.error || activity.command.includes('\n') || activity.exitCode !== undefined)
     : !!(activity.input || activity.output || activity.error);
   const row = <>
-      <span className="av-agent-activity-kind" aria-hidden="true">{kind === "tool" ? "◇" : "$"}</span>
+      <span className="av-agent-activity-kind" aria-hidden="true">{kind === "tool" ? <Wrench size={16} /> : <Terminal size={16} />}</span>
       <span className="av-agent-activity-label">{kindLabel}</span>
       <span className="av-agent-activity-title" title={title}>{title}</span>
       {summary && <span className="av-agent-activity-summary-text" title={summary}>{summary}</span>}
       <Status status={activity.status} labels={labels} />
       <ActivityTime activity={activity} formatTime={formatTime} />
-      {hasDetails && <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>}
+      {hasDetails && <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
     </>;
   return <article className="av-agent-activity-card" data-kind={kind} data-status={activity.status}>
     {hasDetails ? <button type="button" className="av-agent-activity-summary" aria-expanded={expanded}
@@ -286,15 +287,16 @@ export function AgentDiffPreview({ activity, labels: overrides, formatTime, copy
     <div className="av-agent-diff-toolbar">
       <button type="button" className="av-agent-activity-summary" aria-expanded={expanded}
         aria-controls={detailsId} onClick={() => setExpanded((value) => !value)}>
-        <span className="av-agent-activity-kind" aria-hidden="true">±</span>
+        <span className="av-agent-activity-kind" aria-hidden="true"><FileDiff size={16} /></span>
         <span className="av-agent-activity-label">{labels.diff}</span>
         <span className="av-agent-activity-title" title={title}>{title}</span>
         <Status status={activity.status} labels={labels} />
         <ActivityTime activity={activity} formatTime={formatTime} />
-        <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+        <span className="av-agent-activity-chevron" aria-hidden="true">{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
       </button>
-      <button type="button" className="av-agent-activity-action" aria-live="polite" onClick={() => void copy()}>
-        {copyState === "copied" ? labels.copied : copyState === "failed" ? labels.copyFailed : labels.copyDiff}
+      <button type="button" className="av-agent-activity-action" aria-label={labels.copyDiff} title={labels.copyDiff} onClick={() => void copy()}>
+        {copyState === "copied" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+        <span className="dc-diff-label" aria-live="polite">{copyState === "copied" ? labels.copied : copyState === "failed" ? labels.copyFailed : labels.copyDiff}</span>
       </button>
     </div>
     {expanded && <div className="av-agent-diff-details" id={detailsId}>

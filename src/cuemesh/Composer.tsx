@@ -12,6 +12,7 @@ import {
   type HandoffChoice, type HandoffReceipt,
 } from '../handoff.js';
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
+import { optionScroll } from '../conversation/reading-layout.js';
 import { composingKey } from '../agent-ui/composer-targets.js';
 
 export function useComposerContext(source: ComposerSource | undefined, sessionId?: string) {
@@ -190,7 +191,11 @@ export function HandoffResult({receipt, delivery}: {receipt?: HandoffReceipt; de
 export function ComposerSelections({source, draft, disabled}: ComposerProps) {
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
-    if (draft.error) alert.current?.scrollIntoView({block: 'nearest'});
+    const message = alert.current;
+    const list = message?.closest<HTMLElement>('.av-agent-context');
+    if (draft.error && list && message) {
+      list.scrollTop += message.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
   }, [draft.error]);
   const choice = draft.choice;
   return <>
@@ -342,24 +347,42 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     root.current?.closest('form')?.querySelector('textarea')?.focus({preventScroll: true});
   }
 
+  useEffect(() => {
+    const targets = [files.current, images.current];
+    const restore = () => root.current?.closest('form')?.querySelector('textarea')?.focus({preventScroll:true});
+    for (const target of targets) target?.addEventListener('cancel', restore);
+    return () => {
+      for (const target of targets) target?.removeEventListener('cancel', restore);
+    };
+  }, []);
+
   function pick(input: HTMLInputElement | null) {
     setMenu(undefined);
-    // Cancel or completion must return focus to the composer, not the hidden input.
-    const restore = () => finish();
-    input?.addEventListener('cancel', restore, {once: true});
-    input?.addEventListener('change', restore, {once: true});
-    input?.click();
+    if (!input) return;
+    // Set focus before opening the native picker. Even older CEF builds that
+    // omit the cancel event return to the draft. No transient listeners leak.
+    finish();
+    input.click();
   }
 
   function focusChoice(event: React.KeyboardEvent<HTMLElement>, choice: 'first'|'last'|'next',
     reverse = false) {
-    const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const list = popup.current;
+    if (!list) return;
+    const choices = Array.from(list.querySelectorAll<HTMLButtonElement>('button:enabled'));
     if (!choices.length) return;
     const current = choices.indexOf(event.target as HTMLButtonElement);
     const index = choice === 'first' ? 0 : choice === 'last' ? choices.length - 1
       : current < 0 ? 0 : (current + (reverse ? -1 : 1) + choices.length) % choices.length;
     event.preventDefault();
-    choices[index].focus();
+    const item = choices[index];
+    if (item) {
+      event.stopPropagation();
+      item.focus({preventScroll:true});
+      const row = item.getBoundingClientRect();
+      const offset = row.top - list.getBoundingClientRect().top - list.clientTop;
+      list.scrollTop = optionScroll(list.scrollTop, list.clientHeight, offset, row.height);
+    }
   }
 
   function onMenuKey(event: React.KeyboardEvent<HTMLElement>) {
@@ -369,16 +392,22 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       event.preventDefault();
       event.stopPropagation();
       setMenu(undefined);
-      opener.current?.focus({preventScroll: true});
+      const origin = opener.current?.getClientRects().length
+        ? opener.current : root.current?.querySelector<HTMLButtonElement>('button');
+      origin?.focus({preventScroll: true});
       return;
     }
     if (action.kind === 'first' || action.kind === 'last' || action.kind === 'next') {
-      focusChoice(event, action.kind, action.kind === 'next' ? action.reverse : false);
+      focusChoice(event, action.kind, action.kind === 'next' ? (event.key === 'Tab' ? event.shiftKey : action.reverse) : false);
       return;
     }
     if (action.kind === 'select') {
+      if (!popup.current?.contains(event.target as Node)) return;
       event.preventDefault();
-      (event.target as HTMLButtonElement).click();
+      event.stopPropagation();
+      const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (target && popup.current?.contains(target)) target.click();
+      else popup.current?.querySelector<HTMLButtonElement>('button:enabled')?.click();
       return;
     }
     if (action.kind === 'open') {
@@ -424,9 +453,9 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       finish();
     }} />
     {menu && <div className="av-agent-mention-menu cm-composer-add-menu" id={menuId} key={menu} tabIndex={-1} ref={popup}
-      onKeyDown={onMenuKey}
       role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
+        {outgoing && <p>填写交接说明，最多 2048 字节。</p>}
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
           <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
         </button>
@@ -434,10 +463,14 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
           <ImagePlus size={15} /><span>上传参考图<small>{imageHint}</small></span>
         </button>
         <button type="button" disabled={referenceDisabled} onClick={() => setMenu('references')}>
-          @ <span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}</span>
+          <kbd>@</kbd><span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}
+            {!referenceDisabled && <small>输入 @ 搜索会话</small>}
+          </span>
         </button>
         <button type="button" disabled={skillDisabled} onClick={() => setMenu('skills')}>
-          $ <span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}</span>
+          <kbd>$</kbd><span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}
+            {!skillDisabled && <small>输入 $ 搜索 Skill</small>}
+          </span>
         </button>
       </>}
       {menu !== 'add' && <ComposerPicker menu={menu} source={source} draft={draft} disabled={disabled} finish={finish} />}

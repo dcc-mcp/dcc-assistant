@@ -1,5 +1,5 @@
 import { publishedImages, type PublishedImage } from '../../src/conversation/images.js';
-import { publicReply } from '../../src/presentation.js';
+import { historyIdentity, projectTranscript, publicReply, transcriptText, type TranscriptBlock } from '../../src/presentation.js';
 
 /** Presentation only. The host passes already-authorized content, never raw runtime traces or handles. */
 export type ChatSkinId = 'codex-minimal' | 'antigravity-studio' | 'graphite-dcc' | 'warm-editorial' | 'compact-td';
@@ -12,6 +12,7 @@ export interface ExecutionStep {
   file?: {name: string};
 }
 export interface PersonalTurn {
+  blocks?: readonly TranscriptBlock[];
   id: string;
   /** Optional authoritative binding for a live turn, independent of the presentation ID. */
   runKey?: string;
@@ -37,6 +38,9 @@ export interface PersonalTurn {
 
 /** Structural subset of the shared web client's normalized message. Extra fields aren't forwarded. */
 export interface PersonalHistoryMessage {
+  run_id?: string;
+  attempt?: number;
+  blocks?: readonly TranscriptBlock[];
   id: string;
   role: string;
   content: string;
@@ -52,7 +56,14 @@ function strings(x: unknown): string[] | undefined {
  * Prefer the original persisted run identity. Without one, pair only adjacent user → assistant messages.
  * For richer/parallel live data, provide the host's grouped PersonalTurn[] snapshot directly instead.
  */
-export function toPersonalTurns(messages: readonly PersonalHistoryMessage[]): PersonalTurn[] {
+function legacyBlocks(text: string, images?: readonly PublishedImage[]): TranscriptBlock[] {
+  const blocks: TranscriptBlock[] = [];
+  if (text) blocks.push({kind:'text', text});
+  if (images?.length) blocks.push({kind:'images', images});
+  return blocks;
+}
+
+export function toPersonalTurns(messages: readonly PersonalHistoryMessage[], sessionId?: string): PersonalTurn[] {
   const turns: PersonalTurn[] = [];
   const byRun = new Map<string, PersonalTurn>();
   let adjacent: PersonalTurn | undefined;
@@ -62,16 +73,28 @@ export function toPersonalTurns(messages: readonly PersonalHistoryMessage[]): Pe
     if (seen.has(msg.id)) continue;
     seen.add(msg.id);
     const attrs = msg.context?.attrs;
-    const run = (typeof attrs?.run_id === 'string' && attrs.run_id) || /^msg_(run_[A-Za-z0-9_-]+)_(?:user|assistant)$/.exec(msg.id)?.[1];
-    const images = publishedImages(msg.images);
+    const identity = historyIdentity(msg);
+    const key = identity?.key || /^msg_(run_[A-Za-z0-9_-]+)_(?:user|assistant)$/.exec(msg.id)?.[1];
+    const run = key && JSON.stringify([key, identity?.attempt]);
+    const blocks = msg.role === 'assistant' ? projectTranscript(msg.blocks, sessionId, identity, false) : undefined;
+    const images = blocks ? [] : publishedImages(msg.images);
     if (msg.role === 'assistant') {
-      const reply = publicReply(msg.content);
+      const reply = blocks ? transcriptText(blocks) : publicReply(msg.content);
       const target = run ? byRun.get(run) : adjacent;
       if (target) {
+        if (blocks || target.blocks) {
+          target.blocks = projectTranscript([
+            ...(target.blocks ?? legacyBlocks(target.replyMarkdown, target.replyImages)),
+            ...(blocks ?? legacyBlocks(reply, images)),
+          ]);
+          delete target.replyImages;
+        } else if (images.length) {
+          target.replyImages = publishedImages([...(target.replyImages ?? []), ...images]);
+        }
         if (reply) target.replyMarkdown += (target.replyMarkdown ? '\n\n' : '') + reply;
-        if (images.length) target.replyImages = publishedImages([...(target.replyImages ?? []), ...images]);
       } else {
         const own: PersonalTurn = {id: msg.id, replyMarkdown: reply};
+        if (blocks) own.blocks = blocks;
         if (images.length) own.replyImages = images;
         turns.push(own);
         if (run) byRun.set(run, own);

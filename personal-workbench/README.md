@@ -66,6 +66,10 @@ Omit `onCopy`, `onQuote`, `onReport` or `onLoadOlder` when unsupported. `onCopy(
 
 Use a message's `images` list for history or pass `userImages` and `replyImages` on controlled turns. Each approved preview supplies `name`, `mimeType` (PNG, JPEG or WebP) and raw base64 `data`. Both routes share bounded image projection, retry, gallery layout, keyboard preview and zoom. Wrap the component with the exported `PreviewGuard.Provider` when a native overlay needs to be hidden while previewing. Markdown never fetches media. Reply, quote and report actions use only the public display text. Code copy is available only when the host supplies `onCopy`.
 
+## Shared dialog frames
+
+Import `DialogIdentity`, `UserBubble`, `AssistantReplyFrame` and `ComposerFrame` from the package and load its scoped stylesheet once. Their source is `src/conversation/DialogFrame.tsx` and `src/conversation/dialog.css` in dcc-assistant. Use the thread's `composer` for the existing editor, `composerToolbar` for capability controls and `composerActions` for send or stop. A ready-made ComposerFrame passes through unchanged. The caller retains input ownership, paste, drop, permissions and IME handling. The active panel uses the explicitly chosen assistant and colors. It never assigns a different avatar or layout based on the software.
+
 ## Embedded panel appearance
 
 The optional `host` prop accepts an application ID, native theme, colors, font, size and approved read-only fields. An explicit `currentSurface` owns the panel identity and rejects unrelated overrides. A physical font size needs both `fontSizeUnit: 'device-px'` and `dpi`. Normal CSS sizes stay unchanged. An unknown host or the default Desktop view retains the existing skin. Use `hostTheme`, `hostPolicy`, `nativeHostStyle`, `hostFields` and `hostComposerKey` in a controlled wrapper as needed. Native docking and keyboard routing remain host-owned. The package includes the Studio references in `dist/host-sources.md`.

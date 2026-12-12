@@ -104,3 +104,43 @@ test('real server IDs still own the messages and local fallback IDs cannot colli
     if(props.pending.assistantMessageId)assert.match(html,/data-message-id="server-assistant"/);
   }
 });
+
+test('streaming, redaction and persisted blocks keep one public owner and preserve media order', () => {
+  const text = value => ({kind:'text', text:value});
+  const image = {name:'frame.png',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
+  const command = {kind:'activity',detail:{kind:'command',command:'inspect',status:'completed',output:'PRIVATE_OUTPUT'}};
+  const parts = [text('Opening'), {kind:'viewed',images:[image]}, command, {kind:'images',images:[image]}];
+  const prior = {id:'prior',role:'assistant',content:'PRIVATE_PRIOR',blocks:[text('Earlier')]};
+  const user = {id:'prompt',role:'user',content:'question'};
+  const answer = {id:'answer',role:'assistant',content:'PRIVATE_MIRROR',images:[image],blocks:parts};
+  const saved = [prior,user,answer];
+  const active = blocks => frame({...run,userMessageId:user.id,assistantMessageId:answer.id,
+    text:'PRIVATE_FALLBACK',images:[image],blocks},'one',saved);
+  const final = [...parts,text('Result')];
+  const frames = [active([...parts,text('R')]),active(final),active([]),
+    frame(undefined,'one',[prior,user,{...answer,blocks:final}])];
+  const [first,delta,withdrawn,settled] = project(frames);
+  for (const items of [first,delta,withdrawn,settled])
+    assert.deepEqual(items.map(item=>item.id),['prior','prompt','answer']);
+  assert.equal(first[0],delta[0]);
+  assert.equal(first[1],delta[1]);
+  assert.equal(first[2].content,'Opening\n\nR');
+  assert.equal(withdrawn[2].content,'');
+  assert.deepEqual(withdrawn[2].metadata.custom.blocks,[]);
+  for (const items of [delta,settled]) {
+    const last = items[2];
+    assert.equal(last.content,'Opening\n\nResult');
+    assert.deepEqual(last.metadata.custom.blocks.map(b=>b.kind),['text','viewed','activity','images','text']);
+    assert.deepEqual(last.metadata.custom.pictures,[]);
+    assert.equal(last.metadata.custom.ordinal,2);
+  }
+  for (const [index,props] of frames.entries()) {
+    const html = renderToStaticMarkup(h(AgentThread,{...props,enabled:false,mode:'coding',onSend:async()=>assert.fail()}));
+    assert.equal(html.match(/data-message-id="answer"/g)?.length,1);
+    assert.equal((html.match(/<img /g)??[]).length,index===2 ? 0 : 2);
+    assert.equal((html.match(/data-kind="command"/g)??[]).length,index===2 ? 0 : 1);
+    assert.doesNotMatch(html,/PRIVATE_/);
+    if (index===2) assert.doesNotMatch(html,/Opening|Result|inspect/);
+    else assert.match(html,/Opening[^]*<img [^]*inspect[^]*<img [^]*>R/);
+  }
+});

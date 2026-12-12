@@ -43,7 +43,24 @@ function isStandaloneHeartbeat(content: string, start: number, end: number): boo
 
 export function stripControlMarkersFromSource(content: string): string {
   if (!/\[(?:AUTONOMY_DONE:|AUTONOMY_TASK:|MEMORY_REMEMBER:|heartbeat_ok\])/i.test(content)) return content;
-  const code = codeRanges(parser.parse(content) as Root);
+  return scrub(content, codeRanges(parser.parse(content) as Root));
+}
+
+/** Locate code in each document independently, but match private controls
+ * against their combined text so a split control never leaks its suffix. */
+export function stripControlDocuments(parts: readonly string[], separator: string): string {
+  const code: SourceRange[] = [];
+  let offset = 0;
+  for (const part of parts) {
+    for (const range of codeRanges(parser.parse(part) as Root)) {
+      code.push({start: offset + range.start, end: offset + range.end});
+    }
+    offset += part.length + separator.length;
+  }
+  return scrub(parts.join(separator), code);
+}
+
+function scrub(content: string, code: SourceRange[]): string {
   const inCode = (pos: number) => code.some((r) => pos >= r.start && pos < r.end);
 
   // Collect deletion ranges against the original offsets, then rebuild by removing them.

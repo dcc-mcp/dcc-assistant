@@ -1,7 +1,7 @@
 {
   "source": "try-auroraview/auroraview-agent-ui",
-  "revision": "71d11f5721c97230dad01c8e8c51e32465d9dab0",
+  "revision": "baa2b9ddaaef5e89f60fe05b3ce0a4e759fa3c12",
   "sha256": {
-    "src/composer-controls.tsx": "e8f3143c440665bdd4eec0dbeb4553b491e61bdb9f09fe5291d4776175d25433"
+    "src/composer-controls.tsx": "8c223f98dc67f16bcca029dc0977a9c8fd16a06984f05015de930e4573a451d7"
   }
 }

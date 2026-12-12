@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useAui, useAuiState } from '@assistant-ui/react';
 import type { DraftOwner, SessionDrafts } from '../session-drafts.js';
-import { AgentThread, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
+import { AgentThread, type AgentThreadProps, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
 import { isBusyState, personaLabels, personaState } from '../brand/portrait.js';
 import type { PersonaState } from '../conversation/Persona.js';
-import type { ConversationMode } from '../presentation.js';
+import { historyIdentity, type ConversationMode } from '../presentation.js';
 import { maxReferences, type ComposerSource, type TurnContext } from '../composer.js';
 import { choiceLabel, hasExchanges, mentionOptions } from '../mentions.js';
 import { ComposerAddMenu, ComposerSelections, useComposerContext } from './Composer.js';
@@ -55,7 +55,9 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
 
 export default function CueMeshThread({ mode, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
-  emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior }: {
+  emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior,
+  composerContent, onPaste, onDrop, sendContent }:
+  Pick<AgentThreadProps, 'composerContent' | 'onPaste' | 'onDrop' | 'sendContent'> & {
   composerBehavior?: ComposerBehavior;
   mode: ConversationMode;
   sessionId?: string;
@@ -78,7 +80,7 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
   draft?: ChatDraft;
   onDraftApplied: (draft: ChatDraft) => void;
   emptyLabel: string;
-  emptyAvatar: ReactNode;
+  emptyAvatar?: ReactNode;
   emptyPrompt?: {label: string; text: string; skill: string};
   renderAssistantExtension?: (messageId: string) => ReactNode;
   activity?: ReactNode;
@@ -117,7 +119,8 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
       : skills ? '描述任务，或输入 $ 选择 Skill…' : '描述任务…';
   const state = runState ?? personaState({pending, messages, sessionId});
   const display = useMemo(() => messages.map(message => ({
-    id: message.id, role: message.role, content: message.content, images: message.images, publicDetails: message.publicDetails,
+    id: message.id, role: message.role, content: message.content, blocks: message.blocks, images: message.images, publicDetails: message.publicDetails,
+    historyRun: historyIdentity(message),
     source: message.context?.kind === 'dcc' && typeof message.context.attrs?.display_id === 'string'
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
@@ -134,18 +137,19 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
     composerActions={voice}
     composerContent={project || composer || issue ? <>
       {project}
-      {(composer || issue) && <ComposerSelections source={composer} draft={context} disabled={disabled} />}
-    </> : undefined}
-    onPaste={composer && !disabled ? context.onPaste : undefined}
-    onDrop={composer && !disabled ? context.onDrop : undefined}
+      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled} /> : composerContent}
+    </> : composerContent}
+    onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
+    onDrop={disabled ? undefined : composer ? context.onDrop : onDrop}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,
+      briefPlaceholder: outgoing ? '交接说明…' : '描述任务…',
       send: outgoing ? '投递交接给 ' + choiceLabel(outgoing) : labels.send,
       waiting: hasAlert ? '' : personaLabels[state], latest: '回到最新消息' }}
-    sendContent={outgoing ? <span className="cm-handoff-send">投递</span> : undefined}
+    sendContent={outgoing ? <span className="cm-handoff-send">投递</span> : sendContent}
     renderAssistantExtension={renderAssistantExtension} status={activity}
     emptyState={<div className="cm-empty">
-      <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>
-      <h2>{emptyLabel}</h2>
+      {emptyAvatar && <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>}
+      <p>{emptyLabel}</p>
       {emptyPrompt && <button type="button" className="av-agent-secondary"
         disabled={!canSubmit || !!outgoing || !!pending || (!!skill && skill !== emptyPrompt.skill)}
         onClick={() => {

@@ -18,8 +18,8 @@ export function useSmoothStreamedText(text: string, streaming: boolean): string 
   const stateRef = useRef(createSmoothRevealState(text.length));
   const emittedRef = useRef(text.length);
   const targetTextRef = useRef(text);
+  const replacedRef = useRef(false);
   const frameRef = useRef<number | null>(null);
-  targetTextRef.current = text;
 
   useEffect(() => {
     if (!streaming || isNonAnimatedEnvironment()) {
@@ -29,11 +29,18 @@ export function useSmoothStreamedText(text: string, streaming: boolean): string 
       }
       stateRef.current = createSmoothRevealState(text.length);
       emittedRef.current = text.length;
+      targetTextRef.current = text;
+      replacedRef.current = false;
       setRevealedCount(text.length);
       return undefined;
     }
-    // A shorter or replaced turn must snap to the real text, never replay a stale prefix.
-    if (text.length < emittedRef.current || !text.startsWith(targetTextRef.current.slice(0, emittedRef.current))) {
+    // Compare before replacing the target. A shorter text or a divergent turn
+    // is a replacement/retry and must snap to the real text, never replay a stale prefix.
+    const replaced = text.length < targetTextRef.current.length ||
+      !text.startsWith(targetTextRef.current);
+    targetTextRef.current = text;
+    if (replaced || replacedRef.current) {
+      replacedRef.current = true;
       stateRef.current = createSmoothRevealState(text.length);
       emittedRef.current = text.length;
       setRevealedCount(text.length);
@@ -64,7 +71,7 @@ export function useSmoothStreamedText(text: string, streaming: boolean): string 
     }
   }, []);
 
-  if (!streaming || revealedCount >= text.length || !text.startsWith(text.slice(0, revealedCount))) {
+  if (!streaming || revealedCount >= text.length || replacedRef.current) {
     return text;
   }
   return text.slice(0, revealedCount);

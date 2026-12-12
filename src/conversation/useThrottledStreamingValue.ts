@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {planThrottledCommit} from './streamReveal.js';
 
 /** Rate-limit fast-changing values for expensive consumers with leading/trailing commits. */
-export function useThrottledStreamingValue<T>(value: T, active: boolean, intervalMs = 160): T {
+export function useThrottledStreamingValue<T>(value: T, active: boolean, intervalMs = 48): T {
   const [throttled, setThrottled] = useState<T>(value);
   const lastCommitAtRef = useRef(0);
   const timerRef = useRef<number | null>(null);

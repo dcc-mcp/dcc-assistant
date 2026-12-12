@@ -2,22 +2,24 @@ import { SessionDrafts, type DraftOwner } from './session-drafts.js';
 import { AgentProjectPicker } from './agent-ui/composer-controls.js';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Circle, Moon, Plus, Sun } from 'lucide-react';
-import { AgentWorkspace, type AgentWorkspacePanel } from './agent-ui/workspace.js';
+import { CodeXml, Moon, Sun, SquarePen } from 'lucide-react';
+import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
 import { act, canManageWorkspace, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
 
 import { useConversationMode } from './conversation-mode.js';
-import { readingScales, useReadingScale } from './reading-scale.js';
+import { ReadingOptions } from './ReadingOptions.js';
+import { useReadingScale } from './reading-scale.js';
 import { scenePrompt } from './scene-prompt.js';
 import { applyThemeInstant } from './viewport-input.js';
 import { HostFields } from './host-fields.js';
-import { composerBehavior, embeddedHost, HostHint, HostPanel } from './embedded-host.js';
+import { composerBehavior, embeddedHost, HostHint, HostReturn } from './embedded-host.js';
+import { DialogIdentity } from './conversation/DialogFrame.js';
 import { publicNotice } from './presentation.js';
 import { AssistantPersona } from './brand/AssistantPersona.js';
 import type { PersonaProps } from './conversation/Persona.js';
-import { motionFor, posterFor } from './brand/motion.js';
+import { motionFor } from './brand/motion.js';
 import { assistantProfile, assistantRole, buddyDisplayName, personaLabels, personaState } from './brand/portrait.js';
 import { publishedPictures } from './conversation/images.js';
 
@@ -46,8 +48,8 @@ export function Assistant({client, motionPreference}: {
   const notice = session && publicNotice(view.notice);
   const avatar = view.agent?.avatar;
   const custom = useMemo(() => avatar && publishedPictures([avatar])[0], [avatar]);
-  const profile = assistantProfile(view.agent ?? {}, embedded?.policy);
-  const role = assistantRole(view.agent?.role, embedded?.policy);
+  const profile = assistantProfile(view.agent ?? {});
+  const role = assistantRole(view.agent?.role);
   const displayName = buddyDisplayName(view.agent?.name);
   // A different live panel must not flip this conversation into coding mode while a
   // workspace may be attached, whether the host picks, clears, or both.
@@ -92,14 +94,13 @@ export function Assistant({client, motionPreference}: {
   const state = personaState({
     pending: settled ? undefined : pending, sessionId: session?.id, messages: view.messages,
     notice: visibleError ? 'error' : notice?.kind,
-    outcome: session && view.outcome,
+    outcome: session ? view.outcome : undefined,
   });
   const label = notice || visibleError ? '' : personaLabels[state];
   const portrait = (size: number, active = false) => custom
     ? <img className="dc-assistant-portrait" src={custom.src} alt="" width={size} height={size} />
     : <AssistantPersona key={JSON.stringify([view.instanceId, view.agent?.id, session?.id, profile])}
         profile={profile} state={active ? state : 'idle'} size={size}
-        poster={active ? posterFor(profile, state) : undefined}
         motionPreference={active ? motionPreference : 'off'}
         motion={active ? pose => motionFor(profile, pose) : undefined} />;
   const run = async (intent: Intent, recover?: DraftOwner) => {
@@ -141,14 +142,43 @@ export function Assistant({client, motionPreference}: {
         disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
         onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
-  return <AgentWorkspace className="cm-workbench" preset={embedded ? 'dcc' : 'desktop'}
-    surfaceProps={embedded?.root} layout={embedded?.layout ?? {historyPercent: 17, previewPercent: 18}}
-    toolbar={<>{!embedded && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}
-      {surface && newChat && panel === 'conversation' && <button type="button" className="cm-icon cm-compact-new-chat"
-        aria-label="新对话" title="新对话" disabled={locked} onClick={newChat}><Plus size={17} /></button>}
-      <label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode} disabled={busy || recording}
-      onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label>{!embedded && <ThemeButton />}</>}
-    notices={(notice || visibleError || restorable) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
+  const fields = embedded && session ? <HostFields key={'context-' + scope} host={view.host} /> : null;
+  return <AgentWorkspace className="cm-workbench dc-reading" preset={embedded ? 'dcc' : 'desktop'}
+    surfaceProps={embedded?.root} layout={{compactBelow: 760, historyPercent: 17, previewPercent: 18}}
+    compactConversation
+    toolbar={({compact, slim, depth}) => {
+      const visible = visiblePanes(compact, panel);
+      return <>
+        {!embedded && !view.agent && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}
+        <div className="dc-thread-heading" data-assistant-role={role.id}>
+          <DialogIdentity
+            avatar={view.agent ? portrait(40, !!session && visible.conversation) : <span className="dc-buddy" aria-hidden />}
+            title={<h2 className="cm-title-button" tabIndex={-1} ref={heading} title={session?.title || displayName}>{displayName}</h2>}
+            status={<span role="status" className="cm-connection-status" data-online={view.connected}>
+              {embedded && <span className="dc-bound-host" title={embedded.policy.name + ' · ' + embedded.policy.panel}>{embedded.policy.name} · </span>}
+              {view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}
+            </span>}
+          />
+        </div>
+        <div className="dc-head-actions">
+          {newChat && !visible.history && !slim && (
+            <button className="dc-header-control" aria-label="新对话" title="新对话" type="button"
+              disabled={locked} onClick={newChat}><SquarePen size={17} aria-hidden /></button>)}
+          {!slim && visible.conversation && workspace && <button className="dc-header-control dc-code-mode"
+            aria-label={mode==='coding'?'切换到简洁模式':'切换到编码模式'}
+            title={mode==='coding'?'编码模式 · 切回简洁':'编码模式 · 选择本地工作区'}
+            aria-pressed={mode==='coding'} type="button" disabled={busy || recording}
+            onClick={()=>chooseMode(mode==='coding'?'simple':'coding')}><CodeXml size={17} aria-hidden /></button>}
+          <ReadingOptions mode={mode} chooseMode={chooseMode} disabled={busy || recording} scale={surface ? scale : undefined} chooseScale={chooseScale}>
+            {depth !== 'normal' && visible.conversation && fields}
+            {embedded && (slim || depth !== 'normal') && <HostHint host={embedded} />}
+          </ReadingOptions>
+          {!embedded && <ThemeButton />}
+          {embedded && returnToHost && <HostReturn host={embedded} onReturn={returnToHost} />}
+        </div>
+      </>;
+    }}
+    notices={(notice || visibleError || restorable) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
       {restorable && <div className="cm-reconnected" role="status">
         <span>已重新连接。旧任务未重发，请重新选择工作区和附件。</span>
         <button type="button" disabled={locked} onClick={()=>void run({kind:'create'},restorable).catch(noop)}>
@@ -160,28 +190,16 @@ export function Assistant({client, motionPreference}: {
     </div>}
     labels={{ history: '记录', conversation: '对话' }} resizeLabels={{ history: '调整会话侧栏宽度' }}
     selectedPanel={panel} onPanelChange={setPanel}
-    history={<WorkspaceSidebar mainAgent={view.agent && {...view.agent, name: displayName}} avatar={portrait(56)} roleLabel={role.label} sessions={view.sessions} sessionId={session?.id}
+    history={({compact}) => <WorkspaceSidebar showNew={visiblePanes(compact, panel).history}
+      mainAgent={view.agent && {...view.agent, name: displayName}} avatar={portrait(56)} roleLabel={role.label} sessions={view.sessions} sessionId={session?.id}
       locked={locked}
       onSession={id => void run({kind:'open',id}).catch(noop)}
       onNew={newChat} />}>
-    <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
-      <header className="cm-chat-header">
-        <div className="cm-conversation-identity" data-assistant-role={role.id} title={role.label}>{view.agent ? portrait(40, !!session) : <span className="dc-buddy" aria-hidden />}<div className="cm-chat-heading">
-          <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
-          {session?.title && <p className="cm-identity-detail" title={session.title}>{session.title}</p>}
-        </div></div>
-        {embedded && <HostPanel host={embedded} onReturn={returnToHost} />}
-        {surface && <label className="cm-icon cm-reading-scale" title={`对话字号 · ${scale}%`}>
-          <span aria-hidden="true">Aa</span>
-          <select aria-label="对话字号" value={scale} onChange={event => chooseScale(event.target.value)}>
-            {readingScales.map(size => <option key={size} value={size}>{size}%</option>)}
-          </select>
-        </label>}
-        <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}</span>
-      </header>
-      {embedded && session && <HostFields host={view.host} />}
+    {({depth}) => <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
+      {depth === 'normal' && fields}
       <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
-        draft={recovered && recovered.sessionId===session?.id ? recovered : undefined} project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
+        draft={recovered && recovered.sessionId===session?.id ? recovered : undefined}
+        project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
@@ -196,7 +214,7 @@ export function Assistant({client, motionPreference}: {
             : context,
         })}
         onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={embedded ? <HostHint host={embedded} /> : null}
-        emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={portrait(72)} />
-    </section>
+        emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} />
+    </section>}
   </AgentWorkspace>;
 }
