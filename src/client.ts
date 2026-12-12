@@ -1,6 +1,6 @@
 import { hostPolicy, type HostAppearance, type HostSpecialty } from './conversation/HostTheme.js';
 import type { PublishedImage } from './conversation/images.js';
-import type { PublicDetail, HostNotice } from './presentation.js';
+import type { PublicDetail, HostNotice, TranscriptBlock } from './presentation.js';
 import { validRun, type RunIdentity } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
@@ -19,7 +19,7 @@ export interface Agent {
   skin?: AssistantProfile;
 }
 export interface Session { id: string; agent_id: string; title?: string | null; updated_at: string }
-export interface Message { id: string; role: string; content: string; images?: readonly PublishedImage[]; publicDetails?: readonly PublicDetail[]; context?: { kind?: string; app?: string; attrs?: Record<string, unknown> } }
+export interface Message { id: string; role: string; content: string; run_id?: string; attempt?: number; blocks?: readonly TranscriptBlock[]; images?: readonly PublishedImage[]; publicDetails?: readonly PublicDetail[]; context?: { kind?: string; app?: string; attrs?: Record<string, unknown> } }
 export interface ViewState {
   connected: boolean;
   instanceId: string;

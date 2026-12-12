@@ -1,0 +1,646 @@
+/* One reading column for the standalone front end and every embedded panel.
+   Host palettes supply colour, never markup, type scale or component density. */
+.cm-workbench.dc-reading {
+  --dc-reading-width: 48rem;
+  --dc-rule-subtle: var(--dc-line);
+  --dc-field: var(--dc-panel);
+  --dc-field-line: var(--dc-line);
+  --dc-question: var(--dc-inset);
+  color: var(--dc-text);
+  background: var(--dc-canvas);
+}
+.cm-workbench.dc-reading:not([data-dcc-host]) {
+  --dc-canvas: #191919;
+  --dc-text: #f1f1f1;
+  --dc-muted: #9c9c9c;
+  --dc-panel: #252525;
+  --dc-inset: #303030;
+  --dc-line: #424242;
+  --dc-link: #48a8ff;
+  --dc-action: #f4f4f4;
+  --dc-pressed: #c7c7c7;
+  --dc-hover: #dedede;
+  --dc-on-action: #171717;
+}
+[data-theme="light"] .cm-workbench.dc-reading:not([data-dcc-host]),
+.cm-workbench.dc-reading[data-theme="light"]:not([data-dcc-host]) {
+  --dc-canvas: #ffffff;
+  --dc-text: #202020;
+  --dc-muted: #686868;
+  --dc-panel: #f7f7f7;
+  --dc-inset: #eeeeee;
+  --dc-line: #dfdfdf;
+  --dc-link: #135d83;
+  --dc-action: #202020;
+  --dc-pressed: #404040;
+  --dc-hover: #303030;
+  --dc-on-action: #fff;
+}
+.dc-reading.cm-workbench > .av-workspace-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 1px 6px;
+  position: relative;
+  z-index: 8;
+  overflow: visible;
+  gap: 2px;
+  min-inline-size: 0;
+  flex-wrap: nowrap;
+  background: var(--dc-canvas);
+  color: var(--dc-text);
+  border-block-end: 1px solid var(--dc-line);
+  border-block-end-color: var(--dc-rule-subtle);
+}
+.dc-reading .dc-thread-heading { min-inline-size: 0; flex: 1; }
+.dc-reading .dc-thread-heading .dc-dialog-identity {
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+}
+.dc-reading .dc-thread-heading .dc-dialog-heading {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.dc-reading .dc-dialog-heading > .dc-dialog-title {
+  min-inline-size: 0;
+  font-size: 14px;
+  color: var(--dc-text);
+}
+.dc-reading .dc-dialog-heading .dc-dialog-title .cm-title-button {
+  display: block;
+  min-block-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  text-align: start;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  line-height: 22px;
+}
+.dc-reading .dc-thread-heading :is(.dc-assistant-portrait,.dc-buddy) {
+  width: 32px; height: 32px;
+  width: clamp(30px, 8.8cqi, 40px);
+  height: clamp(30px, 8.8cqi, 40px);
+  object-fit: contain;
+  border-radius: 0;
+}
+.dc-reading .dc-thread-heading .dc-assistant-portrait .dc-persona {
+  width: 100% !important;
+  height: 100% !important;
+}
+.dc-reading .dc-thread-heading .dc-dialog-status { line-height: 1; flex: none; }
+.dc-reading .dc-dialog-status .cm-connection-status {
+  display: block;
+  font-size: 11px;
+  color: var(--dc-muted);
+}
+.dc-reading .cm-connection-status[data-online="true"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.dc-reading .dc-head-actions { flex: none; display: inline-flex; align-items:center; gap: 0; }
+.dc-reading :is(.dc-header-control,.dc-theme,.dc-host-return) {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  width: 38px;
+  height: 40px;
+  min-width: 38px;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  color: var(--dc-muted);
+  cursor: pointer;
+}
+.dc-reading .dc-head-actions button:disabled { cursor: default; opacity: .48; }
+.dc-reading .cm-history { border: 0; background: var(--dc-panel); }
+.dc-reading .cm-history-list { border: 0; }
+.dc-reading .av-agent-thread {
+  --dc-reading-size: calc(var(--dcc-native-type, var(--dc-body-size, 14.5px)) * var(--cm-reading-scale, 1));
+  --dc-reading-gutter: var(--dc-gutter, 16px);
+}
+.dc-reading .av-agent-thread .av-agent-viewport {
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  overscroll-behavior-block: contain;
+  scroll-padding: 12px;
+}
+.cm-workbench.dc-reading :is(.cm-conversation,.av-agent-thread,.av-agent-viewport,.av-agent-messages,.av-agent-composer-wrap) {
+  background: var(--dc-canvas); color: var(--dc-text);
+}
+.cm-workbench.dc-reading .av-agent-messages {
+  font-size: var(--dc-reading-size);
+  line-height: 1.62;
+  gap: 20px;
+  padding: 20px var(--dc-reading-gutter) 14px;
+  max-width: var(--dc-reading-width);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.dc-reading .av-agent-messages :is(.av-agent-assistant,.dc-assistant-reply,.av-agent-reply,.dc-prose) {
+  padding-inline: 0;
+  font-size: inherit;
+  line-height: inherit;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+  color: inherit;
+  word-break: normal;
+  line-break: auto;
+  overflow-wrap: anywhere;
+}
+/* The host supplies a base size. Both plain and rich replies inherit the
+   already scaled transcript, including after native appearance changes. */
+.cm-workbench.dc-reading .av-agent-thread .dc-transcript .dc-prose {
+  font-size: inherit; line-height: inherit;
+}
+.dc-reading .av-agent-messages .dc-prose :is(p,li) { text-wrap: pretty; }
+.dc-reading .av-agent-messages .dc-prose p { margin-block: 0 1em; }
+.dc-reading .av-agent-messages .dc-prose p:last-child { margin-block-end: 0; }
+.dc-reading .av-agent-messages .dc-user-bubble {
+  background: var(--dc-question);
+  color: var(--dc-text);
+  font-size: inherit;
+  border: 0;
+  border-radius: 16px;
+  max-width: min(90%, 39rem);
+  padding: 8px 13px;
+  line-height: 1.55;
+}
+.dc-reading .dc-user-bubble .av-agent-user-text { line-height: inherit; padding: 0; }
+.dc-reading .av-agent-messages .av-agent-source:empty { display: none; }
+.cm-workbench.dc-reading .av-agent-composer-wrap {
+  max-width: var(--dc-reading-width);
+  margin-inline: auto;
+  flex: none;
+  padding: 4px max(9px, calc(var(--dc-reading-gutter) - 5px)) max(9px, env(safe-area-inset-bottom));
+  border: 0;
+}
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame {
+  gap: 0;
+  min-width: 0;
+  padding: 5px 7px 4px;
+  border-radius: 18px;
+  border-color: var(--dc-field-line);
+  background: var(--dc-field);
+  color: var(--dc-text);
+  box-shadow: none;
+}
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame:focus-within {
+  outline: none;
+  border-color: var(--dc-focus);
+}
+.dc-reading .av-agent-thread .dc-composer-frame:has(textarea:focus-visible) {
+  outline: 2px solid var(--dc-focus); outline-offset: 1px;
+}
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea {
+  font: inherit;
+  font-size: var(--dc-reading-size);
+  line-height: 1.5;
+  min-height: 26px;
+  max-height: var(--dc-textarea-max, 8.5rem);
+  padding: 4px 6px 1px;
+  margin: 0;
+}
+.dc-reading .dc-compose-form textarea::placeholder { opacity: 1; color: var(--dc-muted); }
+.dc-reading .av-agent-controls { min-width: 0; flex: auto; }
+.dc-reading .dc-composer-bottom { align-items: center; gap: 2px; }
+.dc-reading .dc-compose-form :is(.dc-host-hint,.dc-hint) { color: var(--dc-muted); font-size: 11px; gap: 3px; padding-inline: 5px; }
+.dc-reading .dc-compose-form :is(.dc-host-hint,.dc-hint) kbd { font: inherit; white-space: nowrap; }
+.dc-reading .av-agent-thread .av-agent-send {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  font: 600 18px/1 system-ui, sans-serif;
+  background: var(--dc-text);
+  color: var(--dc-canvas);
+  opacity: 1;
+}
+.dc-reading .av-agent-thread .av-agent-send:hover:not(:disabled) {
+  background: var(--dc-action);
+  color: var(--dc-on-action);
+}
+.dc-reading .av-agent-thread .av-agent-send:disabled {
+  opacity: .52;
+  cursor: default;
+  background: var(--dc-muted);
+  color: var(--dc-canvas);
+}
+.dc-reading .av-agent-thread .av-agent-latest {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--dc-panel);
+  color: var(--dc-text);
+  border: 1px solid var(--dc-line);
+  inset: auto auto calc(100% + 6px) 50%;
+  transform: translateX(-50%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 10%);
+}
+@container (max-width: 360px) {
+  .dc-reading .dc-thread-heading .dc-dialog-identity { gap: 5px; }
+  .dc-reading .dc-compose-form .dc-host-newline { display: none; }
+}
+@media (pointer: coarse) {
+  .dc-reading :is(.dc-header-control,.dc-theme,.dc-host-return,.av-agent-thread .av-agent-send) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .dc-reading .dc-compose-form .dc-composer-frame textarea { font-size: max(16px, var(--dc-reading-size)); }
+}
+@media (forced-colors: active) {
+  .dc-reading .dc-composer-frame, .dc-reading .dc-user-bubble { border: 1px solid CanvasText; }
+}
+/* Gallery and dialog are children of the chat root even in the dialog top layer.
+   Leave scoped native colors intact and avoid resetting the standalone palette. */
+.cm-workbench.dc-reading:not([data-dcc-host]) :is(.dc-transcript,.dc-prose,.dc-gallery,.dc-preview) {
+  --dc-canvas: inherit;
+  --dc-panel: inherit;
+  --dc-inset: inherit;
+  --dc-line: inherit;
+  --dc-text: inherit;
+  --dc-muted: inherit;
+  --dc-action: inherit;
+  --dc-on-action: inherit;
+  --dc-hover: inherit;
+  --dc-pressed: inherit;
+  --dc-focus: inherit;
+  --dc-danger: inherit;
+  color-scheme: inherit;
+}
+.dc-reading .dc-transcript .dc-record svg { stroke-width: 1.65; }
+.dc-reading .dc-transcript .dc-record > span { line-height: 1.6; }
+
+.dc-reading .dc-compose-form .dc-host-hint { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; }
+.dc-reading .dc-compose-form .dc-host-hint > span { white-space: nowrap; }
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea { caret-color: var(--dc-text); }
+@container (max-width: 460px) {
+  .dc-reading .dc-compose-form .dc-host-hint .dc-host-newline { display: none; }
+  .dc-reading .av-agent-thread .dc-hint { display: none; }
+  .dc-reading .dc-transcript { gap: 14px; }
+}
+@container (max-width: 270px) {
+
+  .dc-reading .dc-head-actions, .dc-reading .dc-thread-heading { min-width: 0; }
+  .dc-reading .dc-thread-heading .dc-dialog-identity { gap: 3px; }
+  .dc-reading .cm-connection-status { overflow-wrap: anywhere; }
+}
+@media (pointer: coarse) {
+  .dc-reading .av-agent-thread .av-agent-latest { width: 44px; height: 44px; }
+}
+
+.dc-reading .av-agent-thread[data-short="true"] :is(.av-agent-messages, .dc-transcript) { gap: 10px; }
+.dc-reading .av-agent-thread[data-short="true"] .av-agent-messages { padding-block: 10px 6px; }
+.dc-reading .av-agent-thread[data-short="true"] .av-agent-context { max-height: max(44px, calc(var(--av-thread-height) * .22)); }
+.dc-reading .av-agent-thread[data-measure="narrow"] .dc-host-hint,
+.dc-reading .dc-compose-form[data-composer-size="mini"] .av-agent-controls:has(.cm-composer-add) .dc-host-hint { display: none; }
+.dc-reading .av-agent-thread .dc-compose-form .av-agent-controls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+}
+.dc-reading .dc-compose-form .cm-composer-add .av-agent-mention-button {
+  display: inline-flex;
+  width: auto;
+  min-width: 34px;
+  min-height: 34px;
+  justify-content: center;
+  align-items: center;
+  color: var(--dc-muted);
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+}
+.dc-reading [data-composer-size="small"] .cm-composer-add .cm-file-shortcut,
+.dc-reading [data-composer-size="mini"] .cm-composer-add :is(.cm-file-shortcut,.cm-image-shortcut) { display: none; }
+.dc-reading .dc-compose-form .cm-composer-add .av-agent-mention-button:hover:not(:disabled) {
+  color: var(--dc-text);
+  background: var(--dc-inset);
+}
+.dc-reading .dc-compose-form .av-agent-send:has(.cm-handoff-send) {
+  width: auto; min-width: 52px; padding-inline: 8px; border-radius: 18px;
+}
+.dc-reading .dc-reading-options { position: static; }
+.dc-reading .dc-reading-options > summary { list-style: none; }
+.dc-reading .dc-reading-options > summary::-webkit-details-marker { display: none; }
+.dc-reading .dc-reading-options[open] > summary { color: var(--dc-text); background: var(--dc-panel); }
+.dc-reading .dc-reading-popup {
+  position: absolute; z-index: 2;
+  inset-inline-end: 8px; inset-block-start: calc(100% + var(--dc-notice-space, 0px) + 2px);
+  padding: 7px 12px; width: min(220px, calc(100% - 16px));
+  /* 100% is the containing toolbar. Leave the approval strip and editor exposed. */
+  max-block-size: max(20px, calc(var(--dc-workspace-height, 100vh) - 100% - var(--dc-notice-space, 0px) - var(--dc-editor-space, 90px) - 4px));
+  overflow: auto; overscroll-behavior: contain;
+  background: var(--dc-panel); color: var(--dc-text);
+  border: 1px solid var(--dc-line); border-radius: 13px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
+}
+.dc-reading .dc-head-actions .dc-reading-popup label {
+  position: static; display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; min-height: 44px; margin: 0; padding: 0;
+  font-size: 13px; color: var(--dc-text); gap: 6px;
+}
+.dc-reading .dc-head-actions .dc-reading-popup select {
+  opacity: 1; position: static; width: auto; color: inherit;
+  background: var(--dc-inset); border: 0; border-radius: 7px;
+  padding-inline: 8px; font: inherit; min-height: 32px; cursor: pointer;
+}
+.dc-reading :is(.dc-reading-popup select, .dc-header-control):focus-visible {
+  outline: 2px solid var(--dc-focus); outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .dc-reading .dc-head-actions .dc-reading-popup select,
+  .dc-reading .dc-compose-form .cm-composer-add .av-agent-mention-button { min-width: 44px; min-height: 44px; }
+}
+/* Conversation history shares the chat measure and ink, including narrow search. */
+.dc-reading .cm-history .cm-sidebar-toolbar {
+  align-items: center; gap: 6px; padding: 9px 12px 8px;
+  border: 0; background: transparent;
+}
+.dc-reading .cm-history-search {
+  display: flex; flex: 1; min-width: 0; align-items: center;
+  height: 36px; gap: 8px; padding-inline: 10px;
+  color: var(--dc-muted); background: var(--dc-inset); border: 0; border-radius: 10px;
+}
+.dc-reading .cm-history-search:focus-within { outline: 2px solid var(--dc-focus); }
+.dc-reading .cm-history .cm-history-search input {
+  width: 100%; min-width: 0; height: auto; min-height: 0; margin: 0; padding: 0;
+  background: transparent; border: 0; outline: none; color: var(--dc-text);
+  font: inherit; font-size: 13px; line-height: 20px;
+}
+.dc-reading .cm-history .cm-new-chat { color: var(--dc-text); }
+.dc-reading .cm-history .cm-primary-agent { margin: 0 10px 4px; padding: 0; border: 0; }
+.dc-reading .cm-primary-agent .cm-main-agent { gap: 9px; padding: 6px 8px; background: transparent; border: 0; }
+.dc-reading[data-compact="true"] .cm-sidebar-scroll > .cm-primary-agent { display: none; }
+.dc-reading .cm-history .cm-history-list { gap: 2px; padding: 0 8px 10px; }
+.dc-reading .cm-history .cm-history-heading {
+  margin: 0; padding: 10px 10px 6px; color: var(--dc-muted);
+  font-size: 12px; font-weight: 500; line-height: 18px; letter-spacing: normal; text-transform: none;
+}
+.dc-reading .cm-history-list > button {
+  min-width: 0; min-height: 38px; width: 100%; padding: 6px 10px;
+  align-items: center; gap: 9px; color: var(--dc-text); background: transparent;
+  border: 0; border-radius: 9px; font-size: 13.5px; line-height: 1.5;
+}
+.dc-reading .cm-history-list > button > svg { flex: none; color: var(--dc-muted); }
+.dc-reading .cm-history-list > button > span {
+  min-width: 0; flex: 1; display: flex; gap: 8px; align-items: baseline; justify-content: space-between;
+}
+.dc-reading .cm-history-list > button strong {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: inherit; font: inherit;
+}
+.dc-reading .cm-history-list > button small { flex: none; font-size: 11px; color: var(--dc-muted); }
+.dc-reading .cm-history-list > button:is([aria-current="page"],:hover:not(:disabled)) {
+  color: var(--dc-text); background: var(--dc-inset);
+  background: var(--dc-question);
+}
+.dc-reading .cm-history-list > button[aria-current="page"] strong { font-weight: 600; }
+.dc-reading .cm-history-list > button:focus-visible { outline: 2px solid var(--dc-focus); outline-offset: -2px; }
+.dc-reading .av-agent-thread .dc-user-bubble .av-agent-user-text { font-size: var(--dc-reading-size); line-height: 1.55; }
+.dc-reading .dc-compose-form .dc-composer-content { min-width: 0; }
+.dc-reading .dc-composer-toolbar { flex: 1; min-width: 0; }
+.dc-reading .dc-compose-form .av-agent-mention-menu {
+  color: var(--dc-text); background: var(--dc-panel);
+  box-sizing: border-box; border: 1px solid var(--dc-line); border-radius: 12px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+}
+.dc-reading .dc-compose-form .av-agent-mention-menu button { color: inherit; border: none; }
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea {
+  display: block; width: 100%; min-width: 0; resize: none; border: 0; background: transparent;
+  color: var(--dc-text); overflow-wrap: anywhere;
+}
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea:focus { outline: none; }
+.dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea::placeholder { color: var(--dc-muted); }
+/* CEF and QtWebEngine releases predating color-mix need concrete borders.
+   Unsupported functions containing custom properties otherwise resolve to currentColor. */
+@supports (background: color-mix(in srgb, red, blue)) {
+  .cm-workbench.dc-reading {
+    --dc-rule-subtle: color-mix(in srgb, var(--dc-text) 9%, var(--dc-canvas));
+    --dc-field: color-mix(in srgb, var(--dc-text) 6%, var(--dc-canvas));
+    --dc-field-line: color-mix(in srgb, var(--dc-text) 12%, var(--dc-canvas));
+    --dc-question: color-mix(in srgb, var(--dc-text) 9%, var(--dc-canvas));
+  }
+}
+.dc-reading .av-agent-thread .av-agent-viewport { scrollbar-color: var(--dc-muted) var(--dc-canvas); }
+.dc-reading .av-agent-viewport::-webkit-scrollbar { width: 7px; height: 7px; }
+.dc-reading .av-agent-viewport::-webkit-scrollbar-track { background: transparent; }
+.dc-reading .av-agent-viewport::-webkit-scrollbar-thumb {
+  border: 2px solid var(--dc-canvas); border-radius: 8px; background: var(--dc-line);
+}
+.dc-reading .av-agent-viewport::-webkit-scrollbar-thumb:hover { background: var(--dc-muted); }
+@supports (color:color-mix(in srgb, red, blue)) {
+  .dc-reading .av-agent-thread .av-agent-viewport {
+    scrollbar-color: color-mix(in srgb, var(--dc-text) 25%, transparent) var(--dc-canvas);
+  }
+}
+@media (pointer: coarse) {
+  .dc-reading .cm-history .cm-history-list > button,
+  .dc-reading .cm-history-search { min-height: 44px; }
+}
+.dc-reading .dc-reading-popup .cm-reading-scale select { font-variant-numeric: tabular-nums; }
+
+/* A dock often shares its height with the shelf, timeline, help and status rows. */
+.dc-reading .av-agent-thread[data-fit="dense"] .av-agent-messages {
+  padding-block: 12px 6px; gap: 14px;
+}
+.dc-reading .av-agent-thread[data-fit="dense"] .av-agent-composer-wrap {
+  padding-block: 2px max(7px, env(safe-area-inset-bottom));
+}
+.dc-reading .av-agent-thread[data-fit="dense"] .dc-transcript { gap: 10px; }
+.dc-reading .av-agent-thread[data-fit="dense"] .dc-transcript .dc-viewed-grid { margin-block-start: 8px; }
+.dc-reading .av-agent-thread[data-fit="dense"] .dc-reply { gap: 5px; }
+.dc-reading .av-agent-thread[data-fit="dense"] .dc-compose-form .dc-composer-frame textarea:placeholder-shown {
+  height: 1.9em !important;
+  min-height: 27px;
+  max-height: 2.2em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dc-reading .av-agent-thread[data-fit="dense"] .dc-compose-form .dc-composer-frame textarea:placeholder-shown::placeholder {
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+@media (pointer: fine) and (hover: hover) {
+  .dc-reading .av-agent-thread .dc-transcript button.dc-record { min-height: 32px; margin-block: -2px; }
+  .dc-reading .av-agent-thread .dc-reply > .dc-copy { min-height: 32px; inline-size: 32px; }
+  .dc-reading .av-agent-thread .dc-composer-bottom { min-height: 34px; }
+  .dc-reading .av-agent-thread .dc-composer-bottom :is(.av-agent-mention-button,.av-agent-send) {
+    min-block-size: 32px;
+    min-inline-size: 32px;
+    height: 32px;
+  }
+  .dc-reading .av-agent-thread .dc-composer-actions .av-agent-send:not(:has(.cm-handoff-send)) { width: 32px; }
+}
+.dc-reading .av-agent-thread[data-measure="narrow"] .dc-transcript { font-size: var(--dc-reading-size); }
+.dc-reading .av-agent-thread[data-measure="narrow"] .dc-compose-form .cm-composer-add { gap: 0; }
+.dc-reading .av-agent-thread[data-measure="narrow"] .dc-composer-content textarea::placeholder { font-size: .93em; }
+@media (max-height: 390px) {
+  .dc-reading.cm-workbench .av-workspace-toolbar { padding-block: 0; }
+  .dc-reading .av-agent-thread .dc-reply { gap: 3px; }
+}
+
+/* The workspace has its own height in a dock. Keep notices outside both
+   scrolling panes. No device-pixel conversion or extra scaling of the frame. */
+.dc-reading .cm-conversation > .dc-context {
+  max-block-size: min(8rem, calc(var(--dc-workspace-height, 100vh) * .22));
+}
+.dc-reading[data-notice="true"] { --dc-notice-space: 7rem; }
+.dc-reading[data-notice="true"][data-depth="short"] { --dc-notice-space: 44px; }
+.dc-reading[data-notice="true"][data-depth="flat"] { --dc-notice-space: 24px; }
+.dc-reading[data-depth="flat"] .dc-reading-popup {
+  padding: 0 7px; border-radius: 8px; scrollbar-width: thin;
+}
+.dc-reading[data-depth="flat"] .dc-head-actions .dc-reading-popup label {
+  min-height: 34px; gap: 2px;
+}
+.dc-reading[data-compact="true"] .dcc-buddy-lockup { display: none; }
+.dc-reading[data-slim="true"] > .av-workspace-toolbar {
+  padding-inline: 3px;
+  gap: 1px;
+}
+.dc-reading[data-slim="true"] .dc-thread-heading .dc-dialog-identity { gap: 3px; }
+.dc-reading[data-slim="true"] .dc-thread-heading .dc-dialog-heading {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.dc-reading[data-slim="true"] .dc-thread-heading :is(.dc-assistant-portrait,.dc-buddy) {
+  width: 26px; height: 26px;
+}
+.dc-reading[data-slim="true"] .dc-thread-heading .cm-connection-status[data-online="false"] {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dc-reading[data-slim="true"] .cm-history { padding-inline: 0; }
+.dc-reading[data-slim="true"] .cm-history :is(.cm-sidebar-toolbar,.cm-history-list) {
+  padding-inline: 5px;
+}
+.dc-reading[data-slim="true"] .cm-history-list > button { padding-inline: 6px; gap: 5px; }
+.dc-reading[data-slim="true"] .cm-history-list > button > span {
+  flex-direction: column; gap: 0; align-items: stretch;
+}
+.dc-reading[data-slim="true"] .cm-history-list > button small { margin: 0; }
+.dc-reading:not([data-depth="normal"]) .cm-notice-region {
+  max-height: 44px; scrollbar-width: thin;
+}
+.dc-reading:not([data-depth="normal"]) .cm-notice-region .cm-chat-error {
+  margin: 0; padding: 3px 7px; font-size: 12px; line-height: 18px;
+}
+.dc-reading[data-depth="flat"] .cm-notice-region { max-height: 24px; }
+.dc-reading[data-depth="flat"] > .av-workspace-toolbar { padding-block: 0; }
+.dc-reading[data-depth="flat"] .cm-history { padding-block: 0; }
+.dc-reading[data-depth="flat"] .cm-history .cm-sidebar-toolbar { padding-block: 1px; flex: none; }
+.dc-reading[data-depth="flat"] .cm-history-list .cm-history-heading {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0;
+}
+.dc-reading[data-depth="flat"] .cm-sidebar-scroll > .cm-primary-agent { display: none; }
+.dc-reading .dc-reading-popup .dc-context {
+  max-block-size: none; overflow: visible; padding: 0;
+}
+.dc-reading .dc-reading-popup .dc-context > summary {
+  list-style: revert; min-block-size: 36px; line-height: 24px; padding-block: 6px;
+}
+
+@media (pointer: fine) {
+  .dc-reading:is([data-depth="flat"],[data-slim="true"]) :is(.dc-header-control,.dc-theme,.dc-host-return) {
+    width: 32px; min-width: 32px; height: 32px; min-height: 32px;
+  }
+}
+.dc-reading :is(.dc-header-control,.dc-theme,.dc-host-return):hover:not(:disabled) {
+  color: var(--dc-text); background: var(--dc-inset);
+}
+.dc-reading .cm-composer-add-menu kbd {
+  width: 15px; text-align: center; color: var(--dc-text); font-weight: 600;
+}
+.dc-reading .dc-reading-popup .dc-host-hint { display: grid; gap: 3px; padding-block: 6px; }
+.dc-reading .dc-compose-form[data-composer-size="mini"] .dc-host-hint,
+.dc-reading .dc-compose-form[data-composer-size="mini"] .dc-hint { display: none; }
+.dc-reading .av-agent-thread[data-measure="narrow"] .dc-composer-toolbar { flex: 1 1 0; }
+.dc-reading .av-agent-thread[data-measure="narrow"] .cm-composer-add > button:not(:first-child) {
+  display: none;
+}
+.dc-reading .av-agent-thread .av-agent-context { grid-template-columns: minmax(0, 1fr); }
+.dc-reading .av-agent-thread .cm-composer-chip { max-inline-size: 100%; }
+.dc-reading .av-agent-thread .cm-composer-chip > small { overflow-wrap: anywhere; }
+.dc-reading .av-agent-thread .cm-composer-chip > button {
+  flex: none; width: 24px; height: 24px;
+}
+
+/* One editor, one focus chain. The plus menu retains all scoped tools. Keep
+   the bottom edge anchored when even the smallest native dock is overfull. */
+.dc-reading .av-agent-thread[data-inline="true"] {
+  flex-direction: column-reverse; overflow-y: auto; overscroll-behavior: contain;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-viewport {
+  order: 1; min-height: 32px;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-composer-wrap {
+  padding: 1px 3px max(2px, env(safe-area-inset-bottom));
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-compose-form .dc-composer-frame {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; padding: 0 2px; border-radius: 14px;
+}
+.dc-reading .av-agent-thread[data-inline="true"] :is(.dc-composer-content,.dc-composer-bottom) {
+  display: contents;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-context {
+  grid-column: 1 / -1; grid-row: 1;
+  max-height: clamp(26px, calc(var(--av-thread-height) - 80px), 44px);
+  scrollbar-width: thin;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-composer-toolbar {
+  grid-column: 1; grid-row: 2;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-composer-actions {
+  grid-column: 3; grid-row: 2;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-compose-form .dc-composer-frame textarea {
+  grid-column: 2; grid-row: 2;
+  /* Autosize supplies an inline !important height. Bound it, never replace the input. */
+  line-height: 1.4; min-height: max(30px, 1.6em); max-height: max(30px, 1.6em);
+  padding: .1em 3px; overflow-y: auto; scrollbar-width: thin;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-compose-form .dc-composer-frame textarea:placeholder-shown {
+  min-height: max(30px, 1.6em); max-height: max(30px, 1.6em); overflow: hidden;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .dc-composer-frame textarea::placeholder {
+  font-size: min(1em, 16px);
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-send:has(.cm-handoff-send) {
+  min-width: 40px; padding-inline: 5px;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .cm-composer-add > button:not(:first-child),
+.dc-reading .av-agent-thread[data-inline="true"] :is(.dc-hint,.dc-host-hint) { display: none; }
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-mention-menu {
+  padding: 0; border-radius: 9px;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-mention-menu :is(button,.av-agent-mention-option) {
+  min-height: 32px; padding: 4px 6px; font-size: 13px;
+}
+.dc-reading .av-agent-thread[data-inline="true"] .av-agent-latest {
+  width: 28px; height: 28px; bottom: 100%;
+}

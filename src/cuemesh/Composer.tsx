@@ -11,6 +11,7 @@ import {
   type HandoffChoice, type HandoffReceipt,
 } from '../handoff.js';
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
+import { optionScroll } from '../conversation/reading-layout.js';
 import { composingKey } from '../agent-ui/composer-targets.js';
 
 export function useComposerContext(source: ComposerSource | undefined) {
@@ -160,7 +161,11 @@ export function HandoffResult({receipt, delivery}: {receipt?: HandoffReceipt; de
 export function ComposerSelections({source, draft, disabled}: ComposerProps) {
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
-    if (draft.error) alert.current?.scrollIntoView({block: 'nearest'});
+    const message = alert.current;
+    const list = message?.closest<HTMLElement>('.av-agent-context');
+    if (draft.error && list && message) {
+      list.scrollTop += message.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
   }, [draft.error]);
   const choice = draft.choice;
   return <>
@@ -315,7 +320,10 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       event.preventDefault();
       event.stopPropagation();
       setMenu(undefined);
-      opener.current?.focus({preventScroll: true});
+      // A resize can fold the original shortcut into the plus menu.
+      const origin = opener.current?.getClientRects().length
+        ? opener.current : root.current?.querySelector<HTMLButtonElement>('button');
+      origin?.focus({preventScroll: true});
     }
   }}>
     <button type="button" className="av-agent-mention-button" aria-label="添加附件、引用或 Skill" title="添加到本轮"
@@ -352,10 +360,18 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
         if (!choices.length) return;
         const index = choices.indexOf(event.target as HTMLButtonElement);
         const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1;
-        choices[next % choices.length]?.focus();
+        const choice = choices[next % choices.length];
+        if (choice) {
+          choice.focus({preventScroll: true});
+          const list = event.currentTarget;
+          const row = choice.getBoundingClientRect();
+          const offset = row.top - list.getBoundingClientRect().top - list.clientTop;
+          list.scrollTop = optionScroll(list.scrollTop, list.clientHeight, offset, row.height);
+        }
       }}
       role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
+        {outgoing && <p>填写交接说明，最多 2048 字节。</p>}
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
           <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
         </button>
@@ -363,10 +379,14 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
           <ImagePlus size={15} /><span>上传参考图<small>{imageHint}</small></span>
         </button>
         <button type="button" disabled={referenceDisabled} onClick={() => setMenu('references')}>
-          @ <span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}</span>
+          <kbd>@</kbd><span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}
+            {!referenceDisabled && <small>输入 @ 搜索会话</small>}
+          </span>
         </button>
         <button type="button" disabled={skillDisabled} onClick={() => setMenu('skills')}>
-          $ <span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}</span>
+          <kbd>$</kbd><span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}
+            {!skillDisabled && <small>输入 $ 搜索 Skill</small>}
+          </span>
         </button>
       </>}
       {menu !== 'add' && <ComposerPicker menu={menu} source={source} draft={draft} disabled={disabled} finish={finish} />}

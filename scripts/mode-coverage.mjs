@@ -26,7 +26,8 @@ async function inspect(page, cdp) {
         const effectiveHit = painted ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2) : null;
         const message = el.closest('[data-message-id]'), card = el.closest('article[data-kind]'), session = el.closest('[data-session-id]');
         const owner = message ? `message:${message.dataset.messageId}` + (card ? `:card:${[...message.querySelectorAll('article[data-kind]')].indexOf(card)}` : '')
-          : session ? `session:${session.dataset.sessionId}` : 'workspace';
+          : session ? `session:${session.dataset.sessionId}`
+          : el.matches('button[aria-label="新对话"]') && el.closest('[data-pane=history]') ? 'history' : 'workspace';
         return { index, tag: el.tagName.toLowerCase(), label: el.getAttribute('aria-label'), className: el.className,
           pane: el.closest('[data-pane]')?.getAttribute('data-pane') ?? 'shared', text: (el.innerText ?? '').trim().slice(0, 160),
           disabled: el.matches(':disabled,[aria-disabled=true]'), tabIndex: el.tabIndex,
@@ -86,11 +87,40 @@ async function focused(page) {
 }
 export async function coverModes({ page, cdp, base, report, save }) {
   await cdp.send('Accessibility.enable'); await cdp.send('DOM.enable');
-  const mode = page.getByRole('combobox', { name: '对话模式', exact: true });
+  const workspace = page.locator('.av-agent-workspace');
+  const toolbar = workspace.locator(':scope > header');
+  const reading = toolbar.locator('details');
+  const toggle = reading.locator('summary[aria-label="阅读设置"]');
+  const mode = reading.getByRole('combobox', { name: '对话模式', exact: true });
+  const scale = reading.getByRole('combobox', { name: '对话字号', exact: true });
+  const nativeMode = reading.locator('select[aria-label="对话模式"]');
+  const isOpen = () => reading.evaluate(el => el.open);
+  async function openReading() {
+    await toggle.waitFor();
+    if (!await isOpen()) await toggle.click();
+    await mode.waitFor();
+    assert.ok(await mode.isEnabled());
+    assert.deepEqual(await mode.locator('option').evaluateAll(items => items.map(o => o.value)), ['simple', 'coding']);
+  }
+  async function closeReading() {
+    await toggle.click();
+    assert.equal(await isOpen(), false);
+    assert.equal(await nativeMode.isVisible(), false);
+  }
+  async function restoredMode(expected) {
+    await toggle.waitFor();
+    assert.equal(await isOpen(), false);
+    await openReading();
+    assert.equal(await mode.inputValue(), expected);
+    await closeReading();
+  }
   const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
   const search = page.getByRole('textbox', { name: '搜索会话' }), input = page.getByRole('textbox', { name: 'DCC Buddy 消息' });
   const text = s => page.getByText(s, { exact: true });
-  const send = button('发送消息'), stop = button('停止'), fresh = button('新对话');
+  const send = button('发送消息'), stop = button('停止');
+  const fresh = toolbar.getByRole('button', { name: '新对话', exact: true });
+  const historyPane = page.locator('[data-pane=history]');
+  const historyNew = historyPane.getByRole('button', { name: '新对话', exact: true });
   const history = button('记录'), chat = button('对话'), running = page.locator('.av-run-status[role=status]');
   const scenario = name => page.evaluate(async n => (await import('./fixture.js')).scenario(n), name);
   const ledger = () => page.evaluate(async () => (await import('./fixture.js')).ledger());
@@ -106,39 +136,70 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const state = await inspect(page, cdp);
     await save(id + '.json', state);
-    const records = state.inventory.map(({ role, name, disabled, pane, owner, inViewport, painted, visibleHitSelf, centerHitsSelf }) => ({ role, name, disabled, pane, owner, inViewport, painted, visibleHitSelf, centerHitsSelf }));
+    const records = state.inventory.map(({ tag, role, name, disabled, pane, owner, inViewport, painted, visibleHitSelf, centerHitsSelf }) => ({ tag, role, name, disabled, pane, owner, inViewport, painted, visibleHitSelf, centerHitsSelf }));
     report.states.push({ id, file: id + '.json', controls: records });
     assert.ok(!state.privateInDOM && !JSON.stringify(state.ax).includes(canary), 'Private fixture data visible: ' + id);
     assert.ok(state.viewport.documentWidth <= state.viewport.width, 'Horizontal document overflow: ' + id);
     const actionableRoles = new Set(['button', 'textbox', 'combobox', 'separator', 'link', 'checkbox', 'switch', 'tab', 'slider']);
-    const actionable = records.filter(el => actionableRoles.has(el.role));
+    const actionable = records.filter(el => el.tag === 'summary' || actionableRoles.has(el.role));
     for (const item of actionable) assert.ok(item.name?.trim(), `Unnamed ${item.role} in ${id}`);
     // A message-owned copy is distinct from the copy of another answer. Do not treat
     // two same-named controls within one owner (even of different roles) as independent.
     const names = actionable.map(el => el.owner + ' / ' + el.name);
     assert.equal(new Set(names).size, names.length, 'Duplicate visible action names: ' + id + ' ' + names.join(', '));
-    assert.equal(actionable.filter(el => el.name === '对话模式').length, 1, id);
+    // A closed native disclosure keeps the select mounted but outside the AX tree.
+    assert.equal(await reading.count(), 1, id);
+    assert.equal(await page.locator('select[aria-label="对话模式"]').count(), 1, id);
+    assert.equal(await nativeMode.count(), 1, id);
+    const summaries = actionable.filter(el => el.name === '阅读设置');
+    assert.equal(summaries.length, 1, id);
+    assert.ok(summaries[0].tag === 'summary' && summaries[0].visibleHitSelf, id);
+    const modes = actionable.filter(el => el.name === '对话模式');
+    assert.equal(modes.length, await isOpen() ? 1 : 0, id);
+    for (const item of modes) assert.ok(item.role === 'combobox' && !item.disabled && item.visibleHitSelf, id);
     return state;
   }
   async function keyboardCycle(id, compactPane) {
-    // Start at the select, then visit the REAL sequential focus order, including wrap.
-    await mode.focus(); const visited = [];
+    // Tabbing out closes the disclosure. Wrap to its summary and re-enter by keyboard.
+    assert.equal(await isOpen(), false);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await mode.waitFor();
+    await page.keyboard.press('Tab');
+    assert.equal((await focused(page)).name, '对话模式');
+    const visited = [];
     for (let i = 0; i < 30; i++) {
       await page.keyboard.press('Tab'); const item = await focused(page); visited.push(item);
       assert.ok(item.visible, `Invisible tab stop: ${id}`);
       if (compactPane && item.pane) assert.equal(item.pane, compactPane, 'Hidden compact panel took keyboard focus');
-      if (item.name === '对话模式') break;
+      if (item.name === '阅读设置') break;
+      assert.notEqual(item.name, '对话模式', 'Closed selector remained in tab order');
     }
-    assert.equal(visited.at(-1).name, '对话模式', 'Focus did not wrap to the mode switch');
-    const ring = visited.at(-1);
+    assert.equal(visited.at(-1).name, '阅读设置', 'Focus did not wrap to the reading disclosure');
+    assert.equal(await isOpen(), false);
+    await page.keyboard.press('Enter');
+    await mode.waitFor();
+    await page.keyboard.press('Tab');
+    const ring = await focused(page); visited.push(ring);
+    assert.equal(ring.name, '对话模式');
+    assert.ok(ring.visible);
     assert.ok(ring.focusVisible && ((parseFloat(ring.ring.width) > 0 && ring.ring.style !== 'none') || ring.ring.shadow !== 'none'), 'Mode select has no visible keyboard focus');
+    await page.keyboard.press('Escape');
+    assert.equal(await isOpen(), false);
+    assert.equal((await focused(page)).name, '阅读设置');
     report.keyboard.push({ id, visited });
   }
   async function choose(value) {
+    await openReading();
     await mode.selectOption(value); assert.equal(await mode.inputValue(), value);
+    await closeReading();
   }
-  const wide = () => page.setViewportSize({ width: 1100, height: 720 });
-  const narrow = () => page.setViewportSize({ width: 390, height: 720 });
+  async function resize(width, height = 720) {
+    await page.setViewportSize({ width, height });
+    await workspace.and(page.locator(`[data-compact="${width < 760}"]`)).waitFor();
+  }
+  const wide = () => resize(1100);
+  const narrow = () => resize(390);
   const absent = async loc => assert.equal(await loc.count(), 0);
   const prompt = 'Hello from test\n<think>user-authored example</think>';
   const literal = '<think>literal XML example</think>';
@@ -154,9 +215,14 @@ export async function coverModes({ page, cdp, base, report, save }) {
 
   await page.goto(base + 'index.html?instance=bogus&cuemesh=https://example.invalid');
   await text('未连接宿主 · 发送已停用').waitFor();
-  assert.ok(await input.isDisabled() && await send.isDisabled() && await fresh.isDisabled());
-  assert.equal(await mode.inputValue(), 'simple'); await absent(history); await absent(chat);
+  assert.ok(await input.isDisabled() && await send.isDisabled() && await historyNew.isDisabled());
+  await absent(fresh);
+  assert.equal(await nativeMode.inputValue(), 'simple'); await absent(history); await absent(chat);
   await capture('production-disconnected-wide');
+  await openReading();
+  await absent(scale);
+  await capture('production-disconnected-reading');
+  await closeReading();
   await narrow(); await action('Open history on the disconnected compact entry', () => history.click());
   await action('Search disconnected history', async () => { await search.fill('sample'); await text('没有匹配的会话').waitFor(); });
   await absent(input); const compactHistory = await capture('production-disconnected-history');
@@ -168,10 +234,62 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await keyboardCycle('disconnected-chat', 'conversation');
 
   await wide(); await page.goto(base + 'fixture.html'); await text('描述任务，开始对话').waitFor();
+  assert.ok(await fresh.isEnabled() && await historyNew.isEnabled());
   await capture('connected-idle-wide');
+  await action('Inspect scoped 0.1.2 inputs without submitting', async () => {
+    await scenario('composer');
+    const add = button('添加附件、引用或 Skill');
+    await add.waitFor();
+    await input.fill('Reading draft');
+    const fontSize = () => input.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    const before = await fontSize();
+    await openReading();
+    assert.deepEqual(await scale.locator('option').evaluateAll(items => items.map(o => o.value)), ['90','100','110','125','150']);
+    await scale.selectOption('150');
+    await page.locator('[data-reading-scale="150"]').waitFor();
+    assert.ok(await fontSize() > before);
+    await capture('connected-reading-large');
+    await input.focus();
+    assert.equal(await isOpen(), false);
+    await resize(320, 390);
+    await add.click();
+    const menu = page.getByRole('group', { name: '添加到本轮', exact: true });
+    for (const name of [/从本机添加文件/, /上传参考图/, /引用会话/, /选择本轮 Skill/]) {
+      const option = menu.getByRole('button', { name });
+      await option.waitFor(); assert.ok(await option.isEnabled());
+    }
+    await page.keyboard.press('Escape');
+    await absent(menu);
+    assert.equal((await focused(page)).name, '添加附件、引用或 Skill');
+    await wide();
+    await openReading();
+    assert.equal(await scale.inputValue(), '150');
+    await scale.selectOption('100');
+    await closeReading();
+    assert.equal(await fontSize(), before);
+    assert.equal(await input.inputValue(), 'Reading draft');
+    await button('引用会话').click();
+    await page.getByRole('group', { name: '引用会话', exact: true }).getByRole('button', { name: /Test session B/ }).click();
+    await button('移除引用 Test session B').click();
+    await button('选择本轮 Skill').click();
+    await button('Fixture skill').click();
+    await button('移除 Fixture skill').click();
+    for (const [label, name, mimeType, buffer] of [
+      ['添加本地文件', 'note.txt', 'text/plain', Buffer.from('Fixture note')],
+      ['添加参考图', 'frame.png', 'image/png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')],
+    ]) {
+      await page.getByLabel(label, { exact: true }).setInputFiles({name, mimeType, buffer});
+      await button('移除 ' + name).click();
+    }
+    assert.equal(await input.inputValue(), 'Reading draft');
+    await input.fill('');
+    await scenario('restore');
+    await add.waitFor({ state: 'detached' });
+    assert.deepEqual(await ledger(), []);
+  });
   await action('Resize split history using the separator keyboard control', async () => {
     const divider = page.getByRole('separator', { name: '调整会话侧栏宽度' });
-    const historyPane = page.locator('[data-pane=history]'); const before = (await historyPane.boundingBox()).width;
+    const before = (await historyPane.boundingBox()).width;
     await divider.focus(); await divider.press('ArrowRight');
     await page.waitForFunction(w => document.querySelector('[data-pane=history]').getBoundingClientRect().width !== w, before);
     report.resize = { before, after: (await historyPane.boundingBox()).width, focus: await focused(page) };
@@ -182,22 +300,39 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await button(/Test session A/).waitFor(); await search.fill('');
   });
   await action('Fill draft and change mode by keyboard without dispatching', async () => {
-    await input.fill(prompt); await mode.focus(); await mode.press('ArrowDown');
+    await input.fill(prompt.split('\n')[0]);
+    await input.press('End');
+    await input.press('Shift+Enter');
+    await input.pressSequentially(prompt.split('\n')[1]);
+    assert.equal(await input.inputValue(), prompt);
+    await openReading();
+    await mode.focus(); await mode.press('ArrowDown');
     assert.equal(await mode.inputValue(), 'coding'); assert.equal(await input.inputValue(), prompt);
-    await mode.press('ArrowUp'); assert.equal(await mode.inputValue(), 'simple'); assert.deepEqual(await ledger(), []);
+    await mode.press('ArrowUp'); assert.equal(await mode.inputValue(), 'simple'); await closeReading(); assert.deepEqual(await ledger(), []);
   });
   await action('Send once using the button', async () => { await send.click(); await running.waitFor();
     assert.deepEqual(await nextReceipt('send', 1), { kind:'send', instance:'test-instance', session:'a', text:prompt }); });
-  assert.equal(await running.count(), 1); assert.ok(await stop.isEnabled() && await fresh.isDisabled()); await absent(send);
+  assert.equal(await running.count(), 1); assert.ok(await stop.isEnabled() && await fresh.isDisabled() && await historyNew.isDisabled()); await absent(send);
   const waiting = await capture('simple-pending-no-text');
   assert.equal(waiting.animations.length, 1);
   assert.equal(waiting.animations[0].hiddenFromAT, 'true');
   assert.equal(waiting.animations[0].dots.length, 3);
-  await action('Edit a second draft and inspect missing-public-detail fallback', async () => {
-    await input.fill('Draft during pending'); await choose('coding'); await text('未提供公开活动').waitFor();
+  await action('Keep a single accessible live status and no empty activity row while editing a second draft', async () => {
+    await input.fill('Draft during pending'); await choose('coding');
+    await running.waitFor();
+    assert.equal(await running.count(), 1);
+    assert.equal(await running.getAttribute('aria-live'), 'polite');
+    assert.ok((await running.innerText()).trim(), 'The busy dots need a visible status label');
+    assert.equal(await running.locator('.dc-activity-dots[aria-hidden=true]').count(), 1);
+    assert.ok(await stop.isEnabled());
+    await absent(text('未提供公开活动'));
+    await absent(page.locator('.dc-reply[data-streaming=true] article[data-kind]'));
+    await details(false);
     assert.equal(await input.inputValue(), 'Draft during pending'); await nextReceipt('send', 1);
   });
-  await capture('coding-pending-no-details');
+  const pendingWithoutRecords = await capture('coding-pending-no-details');
+  assert.equal(pendingWithoutRecords.animations.length, 1);
+  assert.ok(pendingWithoutRecords.inventory.some(control => control.role === 'button' && control.name === '停止' && !control.disabled));
   await scenario('stream'); await text('Test stream').waitFor(); await details(true); await absent(text('未提供公开活动'));
   assert.equal(await page.locator('.av-agent-user-text').innerText(), prompt);
   assert.ok((await page.locator('.av-agent-reply code').allTextContents()).some(code => code.trim() === literal), 'Literal XML lost from ordinary fenced code');
@@ -298,24 +433,27 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await nextReceipt('send', 3); await absent(running); await capture('coding-dispatch-error');
     await choose('simple'); await page.getByRole('alert').waitFor(); await capture('simple-dispatch-error');
   });
-  await page.setViewportSize({ width: 760, height: 720 }); await absent(chat); await capture('breakpoint-760-split');
-  await page.setViewportSize({ width: 759, height: 720 }); await history.waitFor(); await capture('breakpoint-759-compact');
+  await resize(760); await absent(chat); await absent(history); await search.waitFor(); await input.waitFor(); await capture('breakpoint-760-split');
+  await resize(759); await history.waitFor(); await absent(search); await capture('breakpoint-759-compact');
   await narrow();
   await action('Create session in compact History; return to Conversation', async () => {
-    await history.click(); await absent(input); await fresh.waitFor(); await capture('simple-compact-history');
+    await history.click(); await absent(input); await absent(fresh); await historyNew.waitFor(); await capture('simple-compact-history');
     await choose('coding'); await capture('coding-compact-history'); await keyboardCycle('bound-compact-history','history');
-    await fresh.click(); await page.getByRole('heading', { name: 'Test agent' }).waitFor(); await absent(fresh); await capture('coding-compact-chat');
+    await historyNew.click(); await fresh.waitFor(); await absent(historyNew);
+    assert.ok(await fresh.isEnabled());
+    await toolbar.getByRole('heading', { name: 'Test agent', exact: true }).waitFor(); await capture('coding-compact-chat');
     const target = await focused(page); assert.equal(target.tag, 'H2'); assert.equal(target.name, 'Test agent');
     report.compactCreateFocus = target; await nextReceipt('create', 1); await keyboardCycle('bound-compact-chat','conversation');
   });
   await action('Open compact A and B sessions via sidebar only', async () => {
-    await history.click(); await button(/Test session A/).click(); await text('A restored').waitFor(); await absent(search);
-    await history.click(); await button(/Test session B/).click(); await text('B restored').waitFor();
+    await history.click(); await historyPane.getByRole('button', {name:/Test session A/}).click(); await text('A restored').waitFor(); await absent(search);
+    await history.click(); await historyPane.getByRole('button', {name:/Test session B/}).click(); await text('B restored').waitFor();
     assert.equal((await nextReceipt('open', 2)).session, 'b');
   });
   await action('Persist the mode across reload of the trusted-host entry', async () => {
+    assert.equal(await page.evaluate(() => localStorage.getItem('dcc-buddy:conversation-mode:v1')), 'coding');
     assert.equal(await page.evaluate(() => localStorage.getItem('dcc-assistant:conversation-mode:v1')), 'coding');
-    report.hostReceipts = await ledger(); await page.reload(); await mode.waitFor(); assert.equal(await mode.inputValue(), 'coding');
+    report.hostReceipts = await ledger(); await page.reload(); await restoredMode('coding');
     assert.deepEqual(await ledger(), []); await capture('coding-persisted-compact');
   });
   await scenario('long-reply'); const viewport = page.locator('.av-agent-viewport');
@@ -323,7 +461,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await text('Paragraph 90').waitFor({ state:'attached' });
     await viewport.hover(); await page.mouse.wheel(0, -9000);
     const latest = page.locator('.av-agent-latest'); await latest.waitFor();
-    report.scroll = { before: await viewport.evaluate(el => el.scrollTop), label: await latest.innerText() };
+    report.scroll = { before: await viewport.evaluate(el => el.scrollTop), label: await latest.getAttribute('aria-label') };
     await capture('compact-jump-available'); await latest.click();
     await page.waitForFunction(() => { const el = document.querySelector('.av-agent-viewport'); return el.scrollHeight - el.clientHeight - el.scrollTop < 3; });
     report.scroll.after = await viewport.evaluate(el => el.scrollTop);
@@ -334,9 +472,9 @@ export async function coverModes({ page, cdp, base, report, save }) {
     // is granted, no host settings are changed and the actual production entry remains untouched.
     await page.addInitScript(() => { if (location.pathname.endsWith('/fixture.html'))
       Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Synthetic storage unavailable', 'SecurityError'); } }); });
-    await page.reload(); await mode.waitFor(); assert.equal(await mode.inputValue(), 'simple');
+    await page.reload(); await restoredMode('simple');
     await choose('coding'); await capture('storage-unavailable-in-memory');
-    await page.reload(); await mode.waitFor(); assert.equal(await mode.inputValue(), 'simple'); assert.deepEqual(await ledger(), []);
+    await page.reload(); await restoredMode('simple'); assert.deepEqual(await ledger(), []);
   });
   report.gaps.push('Native hosts and model/transport integration are deliberately not exercised; clipboard results are verified against the fixture write sink only.');
 }

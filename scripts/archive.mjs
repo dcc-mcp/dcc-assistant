@@ -64,12 +64,14 @@ for (const line of pins) {
   assert.ok(scripts.some(js => js.includes('"' + asset.slice('assets/'.length) + '"')), 'Unreferenced image: ' + asset);
 }
 const css = strFromU8(content[styles[0][1]]);
+for (const frame of ['dc-dialog-identity','dc-user-bubble','dc-assistant-reply','dc-composer-frame']) {
+  assert.ok(css.includes('.' + frame) && scripts.some(js => js.includes(frame)), 'Unbound dialog frame: ' + frame);
+}
+assert.doesNotMatch(css, /\[data-dcc-(?:host=|surface|dock|input|density)|\.dc-host-panel|\.dc-host-fields/);
 for (const selector of ['.cm-composer-add-menu', '.cm-handoff-chip', '.cm-reading-scale']) {
   assert.ok(css.includes(selector), 'Missing shared composer control: ' + selector);
 }
-const baseComposer = css.indexOf('.cm-workbench .av-agent-thread .av-agent-composer{');
-const hostComposer = css.indexOf('[data-dcc-host] .av-agent-thread .av-agent-composer{');
-assert.ok(baseComposer >= 0 && hostComposer > baseComposer, 'Load the scoped host composer after the base skin');
+assert.ok(css.includes('.dc-transcript') && css.includes('.dc-reading'), 'Missing shared reading styles');
 assert.equal(marks.length, 7);
 for (const line of marks) {
   const [hash, source] = line.split('  ');

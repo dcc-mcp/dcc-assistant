@@ -1,0 +1,111 @@
+/* Host appearance only. Geometry and controls belong to the shared dialog. */
+[data-theme="light"] [data-dcc-host]:not([data-dcc-theme]),
+[data-dcc-theme="light"] [data-dcc-host]:not([data-dcc-theme]),
+[data-dcc-host][data-dcc-theme="light"] {
+  --dh-scheme: light;
+  --dh-canvas: var(--dcc-host-light-canvas);
+  --dh-panel: var(--dcc-host-light-panel);
+  --dh-inset: var(--dcc-host-light-inset);
+  --dh-text: var(--dcc-host-light-text);
+  --dh-muted: var(--dcc-host-light-muted);
+  --dh-accent: var(--dcc-host-light-accent);
+  --dh-action: var(--dcc-host-light-action);
+  --dh-on-action: var(--dcc-host-light-on-action);
+  --dh-focus: var(--dcc-host-light-focus);
+  --dh-line: var(--dcc-host-light-line);
+  --dh-link: var(--dcc-host-light-link);
+  --dh-success: var(--dcc-host-light-success);
+  --dh-warning: var(--dcc-host-light-warning);
+  --dh-danger: var(--dcc-host-light-danger);
+}
+[data-theme="dark"] [data-dcc-host]:not([data-dcc-theme]),
+[data-dcc-theme="dark"] [data-dcc-host]:not([data-dcc-theme]),
+[data-dcc-host][data-dcc-theme="dark"] {
+  --dh-scheme: dark;
+  --dh-canvas: var(--dcc-host-dark-canvas);
+  --dh-panel: var(--dcc-host-dark-panel);
+  --dh-inset: var(--dcc-host-dark-inset);
+  --dh-text: var(--dcc-host-dark-text);
+  --dh-muted: var(--dcc-host-dark-muted);
+  --dh-accent: var(--dcc-host-dark-accent);
+  --dh-action: var(--dcc-host-dark-action);
+  --dh-on-action: var(--dcc-host-dark-on-action);
+  --dh-focus: var(--dcc-host-dark-focus);
+  --dh-line: var(--dcc-host-dark-line);
+  --dh-link: var(--dcc-host-dark-link);
+  --dh-success: var(--dcc-host-dark-success);
+  --dh-warning: var(--dcc-host-dark-warning);
+  --dh-danger: var(--dcc-host-dark-danger);
+}
+
+[data-dcc-host],
+[data-dcc-host] :is(.cm-workbench, .dc-transcript, .dc-prose, .dc-gallery, .dc-preview, .dcc-personal-workbench) {
+  --dc-canvas: var(--dcc-native-canvas, var(--dh-canvas, var(--dcc-host-canvas)));
+  --dc-panel: var(--dcc-native-panel, var(--dh-panel, var(--dcc-host-panel)));
+  --dc-inset: var(--dcc-native-inset, var(--dh-inset, var(--dcc-host-inset)));
+  --dc-text: var(--dcc-native-text, var(--dh-text, var(--dcc-host-text)));
+  --dc-muted: var(--dcc-native-muted, var(--dh-muted, var(--dcc-host-muted)));
+  --dc-accent: var(--dcc-native-accent, var(--dh-accent, var(--dcc-host-accent)));
+  --dc-action: var(--dcc-native-action, var(--dh-action, var(--dcc-host-action)));
+  --dc-on-action: var(--dcc-native-on-action, var(--dh-on-action, var(--dcc-host-on-action)));
+  --dc-focus: var(--dcc-native-focus, var(--dh-focus, var(--dcc-host-focus)));
+  --dc-line: var(--dcc-native-line, var(--dh-line, var(--dcc-host-line)));
+  --dc-link: var(--dcc-native-link, var(--dh-link, var(--dcc-host-link)));
+  --dc-success: var(--dcc-native-success, var(--dh-success, var(--dcc-host-success)));
+  --dc-warning: var(--dcc-native-warning, var(--dh-warning, var(--dcc-host-warning)));
+  --dc-danger: var(--dcc-native-danger, var(--dh-danger, var(--dcc-host-danger)));
+  --dc-hover: var(--dc-action);
+  --dc-pressed: var(--dc-accent);
+  --dcc-canvas: var(--dc-canvas);
+  --dcc-panel: var(--dc-panel);
+  --dcc-inset: var(--dc-inset);
+  --dcc-card: var(--dc-panel);
+  --dcc-pane: var(--dc-panel);
+  --dcc-sidebar: var(--dc-panel);
+  --dcc-elevated: var(--dc-inset);
+  --dcc-user: var(--dc-inset);
+  --dcc-divider: var(--dc-line);
+  --dcc-card-border: var(--dc-line);
+  --dcc-border-strong: var(--dc-line);
+  --dcc-focus-border: var(--dc-focus);
+  --dcc-text: var(--dc-text);
+  --dcc-muted: var(--dc-muted);
+  --dcc-secondary: var(--dc-muted);
+  --dcc-subtle: var(--dc-muted);
+  --dcc-link: var(--dc-link);
+  --dcc-connected: var(--dc-success);
+  --dcc-running: var(--dc-link);
+  --dcc-failed: var(--dc-danger);
+  --av-agent-canvas: var(--dc-canvas);
+  --av-agent-text: var(--dc-text);
+  --av-agent-muted: var(--dc-muted);
+  --av-agent-border: var(--dc-line);
+  --av-agent-accent: var(--dc-action);
+  --av-agent-accent-text: var(--dc-on-action);
+  --av-agent-composer-bg: var(--dc-inset);
+  --av-agent-user-bg: var(--dc-inset);
+  --av-agent-link: var(--dc-link);
+  color-scheme: var(--dh-scheme, var(--dcc-host-scheme));
+}
+
+/* Only approved logical text size is applied. Host dock and device scale never size the dialog. */
+[data-dcc-host].cm-workbench .av-agent-thread,
+[data-dcc-host].cm-workbench .av-agent-thread :is(.dc-prose, textarea),
+[data-dcc-host].dcc-personal-workbench {
+  font-size: var(--dcc-native-type, 14px);
+  line-height: 1.6;
+}
+[data-dcc-host].cm-workbench .cm-chat-header,
+[data-dcc-host].cm-workbench .av-workspace-toolbar,
+[data-dcc-host].cm-workbench .cm-history { background: var(--dc-panel); color: var(--dc-text); }
+[data-dcc-host] .dc-context {
+  flex: none; max-block-size: min(8rem, 22dvh); overflow: auto;
+  padding-inline: 12px; border-bottom: 1px solid var(--dc-line); color: var(--dc-muted);
+}
+[data-dcc-host] .dc-context summary {
+  cursor: pointer; min-block-size: 44px; align-content: center; font-size: .875em;
+}
+[data-dcc-host] .dc-context dl { margin: 0 0 8px; }
+[data-dcc-host] .dc-context dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+[data-dcc-host] .dc-context :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
+[data-dcc-host] .dc-context dd { color: var(--dc-text); }

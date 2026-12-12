@@ -1,7 +1,7 @@
-import { lazy, Suspense, useDeferredValue, type ReactNode } from 'react';
+import { lazy, type ReactNode } from 'react';
 import { ActivityDots, useVisibleActivity } from './ActivityDots.js';
 import { CopyButton } from './CopyButton.js';
-import { Gallery } from './Gallery.js';
+import { Transcript, type TranscriptProps } from './Transcript.js';
 import type { Picture } from './images.js';
 
 const Markdown = lazy(() => import('./Markdown.js'));
@@ -14,7 +14,7 @@ export function StreamStatus({ label, busy = true }: { label: string; busy?: boo
   </p>;
 }
 
-export interface ReplyProps {
+export interface ReplyProps extends Pick<TranscriptProps, 'blocks' | 'showDetails' | 'renderDiff'> {
   text: string;
   running: boolean;
   waiting: string;
@@ -25,18 +25,12 @@ export interface ReplyProps {
 }
 
 /** Host adapters own permissions, the message projection and tool disclosure controls. */
-export function ConversationReply({ text, running, waiting, copy, pictures, activity, showActivityDots = true }: ReplyProps) {
-  const deferred = useDeferredValue(text);
-  // A replacement or the final frame must never lag behind a previous partial.
-  const visible = running && deferred && text.startsWith(deferred) ? deferred : text;
+export function ConversationReply({ text, running, waiting, copy, pictures, activity, blocks,
+  showDetails, renderDiff, showActivityDots = true }: ReplyProps) {
   return <div className="dc-reply" data-streaming={running}>
     {activity}
-    {visible && <div className="av-agent-reply dc-prose" aria-busy={running && showActivityDots}>
-      <Suspense fallback={<div className="av-agent-user-text">{visible}</div>}>
-        <Markdown content={visible} />
-      </Suspense>
-    </div>}
-    {pictures && <Gallery pictures={pictures} />}
+    <Transcript text={text} pictures={pictures} blocks={blocks} showDetails={showDetails}
+      renderDiff={renderDiff} streaming={running && showActivityDots} Markdown={Markdown} />
     {running ? <StreamStatus label={waiting} busy={showActivityDots} />
       : text.trim() && <CopyButton value={text} label={copy} />}
   </div>;

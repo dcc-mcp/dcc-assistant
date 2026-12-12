@@ -114,11 +114,12 @@ test('only a scoped header can request the current motion atlas', () => {
   assert.deepEqual(requests, [['fold', 'cua']]);
 });
 
-test('the workbench keeps the outcome poster with motion off', () => {
+test('the workbench uses the illustrated outcome even in the active header with motion off', async () => {
   for (const profile of ['classic', 'fold', 'chick']) {
     for (const outcome of ['success', 'failed']) {
       const html = paint({sessionId: 'live', profile, outcome, motionPreference: 'off'});
-      assert.ok(html.includes(posterFor(profile, outcome)));
+      const file = new URL('../../src/brand/portraits/' + profile + '-' + outcome + '.webp', import.meta.url);
+      assert.deepEqual(readFrame(html), await readFile(file), profile + ' ' + outcome);
       assert.doesNotMatch(html, /<canvas/);
     }
   }
@@ -130,7 +131,7 @@ test('the built workbench resolves all 30 pinned external atlases only for a cur
   const html = paint({sessionId: 'live', pending}, [{id: 'old', replyMarkdown: 'Past reply'}]);
   assert.equal(html.match(/<canvas/g)?.length, 1);
   assert.match(html, /data-state="cua"/);
-  assert.ok(html.includes(posterFor('fold', 'cua')));
+  assert.deepEqual(readFrame(html), await readFile(new URL('../../src/brand/pets/fold/work.svg', import.meta.url)));
   assert.doesNotMatch(html, /\/motion\/[^"]+\.webp|data-ready/);
   assert.doesNotMatch(paint({sessionId: ' '}), /<canvas/);
   assert.doesNotMatch(paint({sessionId: 'live', motion: () => undefined}), /<canvas/);
@@ -158,7 +159,7 @@ test('only a host-selected workbench surface applies scoped theme and native app
   assert.doesNotMatch(standalone, /data-dcc-host=/);
   assert.match(standalone, /data-profile="classic"/);
   assert.match(html({currentSurface: 'DaVinci Resolve'}), /data-dcc-host="davinci"/);
-  assert.match(html({currentSurface: 'Maya 2026'}), /data-dcc-surface="channels"/);
+  assert.match(html({currentSurface: 'Maya 2026'}), /data-dcc-host="maya"/);
   assert.match(html({host: {id:'Word'}}), /data-dcc-theme="light"/);
   const mismatched = html({currentSurface: 'Word', host: {id:'PS', theme:'dark',colors:{panel:'#121212'}}});
   assert.match(mismatched, /data-dcc-host="word"/);

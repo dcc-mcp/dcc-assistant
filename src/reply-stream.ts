@@ -40,8 +40,10 @@ export class ReplyStream {
   private eligible(view: ViewState) {
     // Older native frames do not carry a retry generation. If the host uses
     // attempts, insist on the full run identity in its regular snapshots.
+    // A cumulative string cannot describe the order or removal of published
+    // blocks. Even [] is authoritative and must never revive legacy text.
     return !this.fallback && view.connected && !!view.sessionId && !!view.pending?.key &&
-      view.pending.attempt == null && !view.outcome;
+      view.pending.attempt == null && view.pending.blocks === undefined && !view.outcome;
   }
 
   canRead(view: ViewState) {

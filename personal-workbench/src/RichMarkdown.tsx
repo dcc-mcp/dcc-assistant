@@ -1,4 +1,5 @@
 import { CopyButton } from '../../src/conversation/CopyButton.js';
+import { ImageReference } from '../../src/conversation/Gallery.js';
 import { Children, createContext, useContext, isValidElement, memo, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -143,7 +144,7 @@ const components: Components = {
           </code>
         );
       },
-  a({children}) { return <span className="text-[var(--dcc-link)]">{children}</span>; },
+  a({href, children}) { return <ImageReference href={href}>{children}</ImageReference>; },
   img({alt}) { return <span className="text-[var(--dcc-muted)]">[{alt || '图片'}]</span>; },
       table({ children }) {
         return (
@@ -265,7 +266,7 @@ export const RichMarkdown = memo(function RichMarkdown({content, variant = 'assi
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
-        urlTransform={() => ''}
+        urlTransform={url => /^#image-([1-9]|1[0-2])$/.test(url) ? url : ''}
         components={components}
       >
         {normalizedContent}

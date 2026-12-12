@@ -55,8 +55,8 @@ test('the SDK mount path projects all 62 profiles through actual Assistant SSR',
       {surface,appearance:{id:p.id,theme:'light',fontSize:24,fontSizeUnit:'device-px',dpi:144,colors:{panel:'#EBF1F5'}}});
     try {
       await nextTick();
-      for (const attr of ['data-dcc-host="'+p.id+'"','data-dcc-specialty="'+p.specialty+'"',
-        'data-dcc-theme="light"', 'data-profile="'+p.defaultProfile+'"','data-state="speaking"',
+      for (const attr of ['data-dcc-host="'+p.id+'"','class="dc-dialog-identity"',
+        'data-dcc-theme="light"', 'data-profile="classic"','data-state="speaking"',
         'data-assistant-role="lead"','data-dcc-submit="'+p.submitMode+'"','--dcc-native-type:16px','--dcc-native-panel:#EBF1F5']) {
         assert.ok(html.includes(attr), surface + ' ' + attr);
       }
@@ -65,6 +65,32 @@ test('the SDK mount path projects all 62 profiles through actual Assistant SSR',
     } finally { stop(); }
   }
   assert.equal(identities.size,62);
+});
+
+test('five native hosts share one dialog tree, including messages, context, activity and composer', () => {
+  const fields=[{label:'Selection',value:'选择对象 with a very long name'}];
+  const panels=['maya','blender','3dsmax','houdini','unreal','premiere','krita'].map(id=>{
+    const html=render({host:{id,fields},agent:{...agent,profile:'chick'},
+      messages:[{role:'user',id:'u',content:'问题'},{role:'assistant',id:'a',content:'正文'}],
+      pending:{...live,text:'更新'}},{returnHostFocus:async()=>{}});
+    for(const cls of ['dc-dialog-identity','dc-user-bubble','dc-assistant-reply','dc-composer-frame']){
+      assert.ok(html.includes('class="'+cls+'"'),id+' '+cls);
+    }
+    assert.match(html,/data-profile="chick"/);
+    assert.match(html,/data-state="mcp"/);
+    assert.match(html,/dc-activity-dots/);
+    assert.equal(html.match(/<textarea/g)?.length,1);
+    assert.equal(html.match(/<form/g)?.length,1);
+    assert.doesNotMatch(html,/data-dcc-(?:dock|density|surface|input)|dc-host-panel|dc-host-fields|dc-questions|dc-sidebar-context/);
+    assert.ok(html.includes(hostPolicy(id).submitMode==='ctrlEnter'?'Ctrl / ⌘ + Enter':'Shift + Enter'));
+    // Only the palette, reserved keyboard chord and accessible focus destination may vary.
+    return html.replace(/ style="[^"]*--dcc-host-[^"]*"/g,'')
+      .replace(/ data-dcc-(?:host|submit)="[^"]+"/g,'')
+      .replace(/ enterKeyHint="[^"]+"/gi,'')
+      .replace(/(title|aria-label)="返回 [^"]+"/g,'$1="返回"')
+      .replace(/<kbd>[^<]+<\/kbd>/g,'<kbd>key</kbd>');
+  });
+  for (const html of panels) assert.equal(html,panels[0]);
 });
 
 test('the shared renderer calls only host sources and is decorative in every state', async () => {
@@ -122,9 +148,10 @@ test('only the selected atlas is resolved, and SSR never preloads it', () => {
   }
 });
 
-test('selected identity is visible in the header, sidebar and empty state', () => {
+test('selected identity is visible in the header and sidebar without an extra empty-state portrait', () => {
   const html = render();
-  for (const [slot, size] of [['cm-conversation-identity', 40], ['cm-empty-icon', 72], ['cm-main-agent-avatar', 56]]) {
+  assert.doesNotMatch(html,/cm-empty-icon|class="cm-empty"><h2/);
+  for (const [slot, size] of [['dc-dialog-avatar', 40], ['cm-main-agent-avatar', 56]]) {
     const area = html.slice(html.indexOf('class="' + slot + '"')).split('</span>')[0];
     assert.ok(area.includes('width="' + size + '" height="' + size + '"'), slot);
     assert.match(html, new RegExp('class="' + slot + '"[^>]*><span [^>]*data-profile="fold" role="img" aria-label="小X"'));
@@ -135,7 +162,8 @@ test('selected identity is visible in the header, sidebar and empty state', () =
 test('DCC Buddy restores stock captions without changing a custom name, session ID or message', () => {
   const snapshot = Object.freeze({...agent, name: 'DCC Body'});
   const html = render({agent: snapshot, messages: [{id: 'm', role: 'user', content: 'DCC Body in a document'}]});
-  assert.match(html, /class="dcc-buddy-lockup" role="img" aria-label="DCC Buddy"/);
+  assert.equal((html.match(/class="dc-dialog-identity"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /class="cm-chat-header"/);
   assert.match(html, /class="cm-title-button"[^>]*>DCC Buddy<\/h2>/);
   assert.match(html, /title="DCC Buddy">DCC Buddy<\/strong>/);
   assert.match(html, /DCC Body in a document/);
@@ -145,15 +173,15 @@ test('DCC Buddy restores stock captions without changing a custom name, session 
 });
 
 test('only an authenticated host snapshot applies the embedded workspace and composer', () => {
-  for (const [id, surface, mode] of [['maya', 'channels', 'send'], ['houdini', 'parameters', 'enter'],
-    ['3dsmax', 'rollout', 'send'], ['After Effects','timeline','enter'], ['Krita','docker','send']]) {
+  for (const [id, mode] of [['maya', 'send'], ['houdini', 'enter'],
+    ['3dsmax', 'send'], ['After Effects','enter'], ['Krita','send']]) {
     const html = render({host:{id,theme:'light',colors:{canvas:'#DADADA',text:'url(private)'}}});
-    assert.ok(html.includes('data-dcc-surface="' + surface + '"'));
+    assert.ok(html.includes('data-dcc-host="' + hostPolicy(id).id + '"'));
     assert.match(html, /data-dcc-theme="light"/);
     assert.match(html, /--dcc-native-canvas:#DADADA/);
     assert.ok(html.toLowerCase().includes('enterkeyhint="' + mode + '"'));
     assert.doesNotMatch(html, /dc-theme"|url\(private\)|dc-host-return|dcc-buddy-lockup/);
-    assert.match(html, /data-dcc-slot="panel"/);
+    assert.doesNotMatch(html, /data-dcc-slot="panel"|data-dcc-(surface|dock|input|density)|dc-host-panel/);
     assert.match(html, /data-compact="true"/);
   }
   const withFocus = render({host: {id:'maya'}}, {returnHostFocus: async () => {}});
@@ -163,7 +191,8 @@ test('only an authenticated host snapshot applies the embedded workspace and com
   for (const patch of [{messages:spoof}, {host:{id:'other'}}, {host:{id:'maya'},connected:false}, {instanceId:'old',host:{id:'maya'}}]) {
     const html = render(patch);
     assert.doesNotMatch(html,/data-dcc-host=|--dcc-host-/);
-    assert.match(html, /dcc-buddy-lockup/);
+    assert.doesNotMatch(html, /data-dcc-submit=/);
+    assert.match(html, /class="dc-dialog-identity"/);
   }
 });
 
@@ -191,18 +220,40 @@ test('the native composer keeps host appearance, focus, settings and explicit ha
   assert.match(running, /data-state="mcp"/);
 });
 
+test('approval stays outside the pane switch with a single new action and the real cancel path', () => {
+  const notice = {kind: 'approval', text: '待确认'.repeat(300)};
+  const fields = Array.from({length:4}, (_, i) => ({label:'对象',value:'节点' + i}));
+  const data = {...composerView, notice, pending:live, canCancel:true, canSend:false};
+  const api = {instanceId:here.instanceId, returnHostFocus:async()=>{}};
+  for (const host of [undefined, {id:'maya', fields}]) {
+    const html = render({...data, host}, api);
+    assert.equal(html.match(/aria-label="新对话"/g)?.length, 1);
+    assert.equal(html.match(/aria-label="停止"/g)?.length, 1);
+    assert.equal(html.match(/<textarea\b/g)?.length, 1);
+    assert.ok(html.indexOf('需要在宿主中确认') > html.indexOf('</header>'));
+    assert.ok(html.indexOf('需要在宿主中确认') < html.indexOf('data-pane="history"'));
+    assert.ok(html.includes(notice.text));
+    assert.match(html, /data-state="waiting"/);
+    assert.doesNotMatch(html, /aria-label="(?:同意|批准|允许执行)"/);
+    if (host) {
+      assert.match(html, /上下文 · 4/);
+      assert.equal(html.match(/aria-label="返回 Maya"/g)?.length, 1);
+    }
+  }
+});
+
 test('native readouts are bounded, session scoped and preserve disclosure beside real controls', () => {
   const fields = [{label:'Node',value:'NODE_10'}, {label:'opacity',value:'<button>edit</button>'},
     {label:'',value:'PRIVATE'}, {label:'bad',value:'PRIVATE\nvalue'}, {label:'extra',value:'PRIVATE'}];
   const host = {id:'3ds Max', fields};
   const html = render({host});
-  assert.match(html, /<details open=""><summary>修改器堆栈 · 2<\/summary>/);
+  assert.match(html, /<details class="dc-context"><summary>上下文 · 2<\/summary>/);
   assert.match(html, /<dd title="NODE_10">NODE_10<\/dd>/);
   assert.match(html, /&lt;button&gt;edit/);
   assert.doesNotMatch(html, /PRIVATE|<button>edit/);
   assert.doesNotMatch(render({host, sessionId:undefined}), /NODE_10/);
   assert.doesNotMatch(render({host:{id:'unknown',fields}}), /NODE_10/);
-  assert.doesNotMatch(render({host:{id:'maya'}}), /dc-host-fields/);
+  assert.doesNotMatch(render({host:{id:'maya'}}), /dc-context/);
 });
 
 test('the visible shell picks the right expression from real scoped data for all three profiles', () => {
@@ -217,31 +268,33 @@ test('the visible shell picks the right expression from real scoped data for all
   for (const profile of ['classic','fold','chick']) {
     for (const [state, patch] of states) {
       const html = render({agent: {...agent, profile}, ...patch});
-      const header = html.match(/class="cm-conversation-identity".*?<\/header>/s)?.[0] ?? '';
+      const header = html.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
       assert.ok(header.includes('data-profile="' + profile + '"'), profile);
       assert.ok(header.includes('data-state="' + state + '"'), state);
       assert.equal(header.match(/<canvas/g)?.length, 1);
-      assert.ok(header.includes('src="/assistant/assets/' + state + '-'), profile + ' ' + state);
+      // Idle and status fallback images use the original 2D illustrated busts.
+      const art = state === 'mcp' || state === 'cua' ? 'work' : profile + (state === 'idle' ? '' : '-' + state);
+      assert.ok(header.includes('src="/assistant/assets/' + art + '-'), profile + ' ' + state);
       assert.doesNotMatch(header, /-blink-/);
       const sources = [...header.matchAll(/src="([^"]+)"/g)].map(match => match[1]);
       assert.equal(sources.length, 1);
       assert.doesNotMatch(html.replace(header, ''), /<canvas|data-state="(?:mcp|cua)"/);
-      for (const src of sources) assert.match(src, /^\/assistant\/assets\/[\w.-]+\.png$/);
+      for (const src of sources) assert.match(src, /^\/assistant\/assets\/[\w.-]+\.(?:webp|svg)$/);
       assert.doesNotMatch(header, /PRIVATE/);
     }
   }
 });
 
-test('disabled motion keeps the selected outcome poster in each active header', () => {
+test('disabled motion keeps the illustrated outcome for every character', () => {
   const seen = new Set();
   for (const profile of ['classic', 'fold', 'chick']) {
     for (const outcome of ['success', 'failed']) {
       const view = {agent: {...agent, profile}, outcome};
       const still = render(view, {}, 'off');
-      const header = still.match(/class="cm-conversation-identity".*?<\/header>/s)?.[0] ?? '';
+      const header = still.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
       assert.doesNotMatch(still, /<canvas/);
       const url = header.match(/<img [^>]*src="([^"]+)"/)?.[1];
-      assert.ok(url?.startsWith('/assistant/assets/' + outcome + '-') && url.endsWith('.png'));
+      assert.ok(url?.startsWith('/assistant/assets/' + profile + '-' + outcome + '-') && url.endsWith('.webp'));
       assert.ok(render(view).includes(url));
       seen.add(url);
     }
@@ -372,7 +425,7 @@ test('host-approved raster overrides every state, while avatar URLs and SVG are 
   }
   for (const current of [undefined, pending, live]) {
     const html = render({agent: {...agent, avatar}, pending: current});
-    assert.match(html, /cm-conversation-identity"[^>]*><img class="dc-assistant-portrait" src="data:image\/png;base64,/);
+    assert.match(html, /dc-dialog-avatar"[^>]*><img class="dc-assistant-portrait" src="data:image\/png;base64,/);
     assert.doesNotMatch(html, /PRIVATE|dc-persona-stage|<canvas/);
   }
   for (const unsafe of ['https://example.invalid/x', {src: 'file:///PRIVATE'},

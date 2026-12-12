@@ -58,6 +58,9 @@ mountAssistant(document.querySelector('#root'), {
 export function ledger() { return structuredClone(receipts); }
 export function scenario(name) {
   switch (name) {
+    case 'composer': return publish({ ...base, sessions: [a, b], composer: {
+      attachmentBytes: 4096, imageBytes: 4096, skills: [{ id: 'fixture-skill', label: 'Fixture skill' }],
+    } });
     case 'stream':
       if (!state.pending) throw Error('No run to stream');
       return patch({ pending: { ...state.pending, text: [
