@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useAui } from '@assistant-ui/react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useAui, useAuiState } from '@assistant-ui/react';
+import type { DraftOwner, SessionDrafts } from '../session-drafts.js';
 import { AgentThread, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
@@ -18,6 +19,27 @@ const labels = {
   send: '发送消息', stop: '停止', waiting: '等待首段回复', copy: '复制回复',
 };
 
+type DraftBinding = { owner: DraftOwner; drafts: SessionDrafts };
+
+/** This tiny subscriber isolates keystrokes from history, Markdown and host polling. */
+function RememberDraft({owner,drafts}: DraftBinding) {
+  const {composer} = useAui();
+  const text = useAuiState(s=>s.composer.text);
+  const restored = useRef(false);
+  useLayoutEffect(()=>{
+    if (!restored.current) {
+      restored.current = true;
+      const saved = drafts.read(owner);
+      if (saved && !text) {
+        composer.setText(saved, {origin:'user'});
+        return;
+      }
+    }
+    drafts.write(owner,text);
+  },[composer,drafts,owner,text]);
+  return null;
+}
+
 function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (draft: ChatDraft) => void }) {
   const { composer } = useAui();
   const applied = useRef<ChatDraft | undefined>(undefined);
@@ -25,13 +47,13 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
     if (applied.current === draft) return;
     applied.current = draft;
     const text = composer.getState().text;
-    composer.setText(text.trim() ? `${text}\n\n${draft.prompt}` : draft.prompt);
+    if (text !== draft.prompt) composer.setText(text.trim() ? `${text}\n\n${draft.prompt}` : draft.prompt);
     onApplied(draft);
   }, [composer, draft, onApplied]);
   return null;
 }
 
-export default function CueMeshThread({ mode, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls,
+export default function CueMeshThread({ mode, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
   emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior }: {
   composerBehavior?: ComposerBehavior;
@@ -47,6 +69,9 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
   onSend: (content: string, context?: TurnContext) => Promise<void>;
   onCancel: () => Promise<void>;
   controls: ReactNode;
+  project?: ReactNode;
+  memory?: DraftBinding;
+  voice?: ReactNode;
   targets?: AgentComposerTargets;
   skills?: AgentComposerSkills;
   composer?: ComposerSource;
@@ -101,11 +126,16 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
     sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}
     enabled={canSubmit} inputEnabled={!disabled} onSend={composer ? text => context.send(text, onSend) : onSend}
     onCancel={canCancel ? onCancel : undefined}
-    controls={!draft && !controls && !composer ? null : <>
+    controls={!draft && !controls && !composer && !memory ? null : <>
+      {memory && <RememberDraft {...memory} />}
       {draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}
       {composer && <ComposerAddMenu source={composer} draft={context} disabled={disabled} />}{controls}
     </>}
-    composerContent={(composer || issue) && <ComposerSelections source={composer} draft={context} disabled={disabled} />}
+    composerActions={voice}
+    composerContent={project || composer || issue ? <>
+      {project}
+      {(composer || issue) && <ComposerSelections source={composer} draft={context} disabled={disabled} />}
+    </> : undefined}
     onPaste={composer && !disabled ? context.onPaste : undefined}
     onDrop={composer && !disabled ? context.onDrop : undefined}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,

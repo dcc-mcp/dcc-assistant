@@ -14,23 +14,52 @@
   line-height: 1.6;
 }
 
-.cm-composer-add { display: flex; flex-wrap: wrap; align-items: center; }
+.cm-composer-add { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+/* Measure the actual composer, including in CEF without container queries.
+   The primary controls stay on one line at the narrowest supported size.
+   Secondary tools are always available through the + menu. */
+.cm-workbench .av-agent-composer[data-composer-size] .av-agent-composer-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+}
+.cm-workbench .av-agent-composer[data-composer-size] .av-agent-controls { gap: 6px; }
+.cm-workbench .av-agent-composer[data-composer-size] .av-agent-send { flex: none; }
+.cm-workbench .av-agent-composer[data-composer-size] .cm-composer-add { max-width: 100%; }
+.cm-workbench .av-agent-composer[data-composer-size] .cm-skill-trigger { width: auto; }
+.cm-workbench .av-agent-composer[data-composer-size] .dc-host-hint { white-space: nowrap; }
+.cm-workbench .av-agent-composer[data-composer-hint="none"] :is(.dc-host-hint, .dc-hint),
+.cm-workbench .av-agent-composer[data-composer-hint="send"] .dc-host-newline { display: none; }
 .cm-inspection { display: grid; gap: 4px; min-width: 0; max-height: 10rem; overflow: auto; }
 .cm-inspection p { margin: 0; color: var(--dc-muted); font-size: 12px; overflow-wrap: anywhere; }
 .cm-inspection label { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 4px; align-items: center; font-size: 12px; }
 .cm-inspection input { min-width: 0; min-height: 28px; padding: 2px 8px; border: 1px solid var(--dc-line);
   border-radius: var(--dcc-radius-4, 4px); background: var(--dc-panel); color: var(--dc-text); }
 .cm-inspection input:focus-visible { outline: 2px solid var(--dc-focus); outline-offset: 2px; }
-.cm-workspace-controls { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 8px; }
-.cm-workspace-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--dc-text); }
-.cm-workspace-controls button {
-  flex: none;
-  min-height: 28px; max-width: 18ch; padding: 2px 8px; border: 1px solid var(--dc-line);
-  border-radius: var(--dcc-radius-4, 4px); background: var(--dc-panel); color: var(--dc-secondary);
-  font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+/* Native controls are bound to the current conversation, never to a host skin. */
+.av-agent-composer-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.av-agent-project { display: inline-flex; max-width: 100%; width: fit-content; align-items: center; min-width: 0; }
+.av-agent-project button, .cm-dictation-button, .cm-dictation-popover button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0;
+  min-height: 32px; padding: 4px 6px; color: var(--dc-secondary); cursor: pointer;
+  font-size: 12px; border-radius: var(--dh-radius, 8px); line-height: 1.5;
 }
-.cm-workspace-controls button:hover:not(:disabled) { background: var(--dc-inset); color: var(--dc-text); }
-.cm-workspace-controls button:disabled { opacity: .55; cursor: default; }
+.av-agent-project svg, .av-agent-project-clear, .cm-dictation-button { flex: none; }
+.av-agent-project-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-agent-project button:hover:not(:disabled), .cm-dictation-button:hover:not(:disabled),
+.cm-dictation-popover button:hover:not(:disabled) { background: var(--dc-panel); color: var(--dc-text); }
+.cm-dictation { display: inline-flex; flex: none; align-items: center; }
+.cm-dictation-button { width: var(--dh-target,44px); height: var(--dh-target,44px); }
+.cm-dictation-button[aria-pressed="true"] { background: var(--dc-action); color: var(--dc-on-action); }
+.cm-dictation-popover {
+  display: flex; gap: 8px; align-items: center; position: absolute; z-index: 5;
+  inset-inline: 0; bottom: calc(100% + 6px); padding: 6px 10px; border-radius: var(--dh-radius,8px);
+  background: var(--dc-panel); border: 1px solid var(--dc-line); color: var(--dc-text);
+  font-size: 13px; line-height: 1.5; max-height: 7rem; overflow: auto; overflow-wrap: anywhere;
+}
+.cm-dictation-popover > button { flex: none; margin-inline-start: auto; }
+.cm-dictation-partial { min-width: 0; color: var(--dc-secondary); }
+@media (pointer:coarse) {
+  .av-agent-project button, .cm-dictation-popover button { min-width: 44px; min-height: 44px; }
+}
 .cm-workbench .cm-composer-add .av-agent-mention-button {
   padding: 0; min-width: var(--dh-target, 44px); min-height: var(--dh-target, 44px);
 }
@@ -38,7 +67,7 @@
   display: inline-flex; justify-content: center; align-items: center; width: auto; gap: 4px;
 }
 .cm-skill-label, .cm-handoff-send { font-size: 12px; }
-[data-composer-size="small"] .cm-file-shortcut,
+[data-composer-size="small"] :is(.cm-file-shortcut, .cm-image-shortcut),
 [data-composer-size="mini"] :is(.cm-file-shortcut, .cm-image-shortcut),
 [data-composer-size]:not([data-composer-size="large"]) :is(.cm-skill-label, .cm-skill-trigger > svg) { display: none; }
 .cm-workbench .cm-composer-add .av-agent-mention-button:is(:hover:not(:disabled), [aria-expanded="true"]),
@@ -77,3 +106,10 @@
   .av-agent-composer[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
   .av-agent-composer[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
 }
+
+/* Collapse optional direct shortcuts before the voice or stop controls. */
+.cm-workbench .av-agent-composer[data-composer-size="medium"] .cm-file-shortcut { display: none; }
+.cm-workbench .av-agent-composer[data-composer-size="mini"] .cm-composer-add .av-agent-mention-button:disabled:not(:first-child) { display: none; }
+
+.cm-reconnected { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; color: var(--dc-muted); line-height: 1.5; }
+.cm-reconnected button { color: var(--dc-link); min-height: 32px; cursor: pointer; }

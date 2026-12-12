@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentComposerFooter } from "./composer-controls.js";
+
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   AssistantRuntimeProvider, ComposerPrimitive,
@@ -7,10 +9,11 @@ import {
   unstable_useComposerInputHistory, unstable_useTriggerPopoverAriaProps,
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { composingKey, ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
+import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
 import { currentDetails, publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
+import { CompositionBoundary, editsText } from "./input-boundary.js";
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
 import { Gallery } from '../conversation/Gallery.js';
 import { publishedPictures, replyImagesFor, type Picture, type PublishedImage } from '../conversation/images.js';
@@ -93,6 +96,7 @@ export interface AgentThreadProps {
   onSend: (content: string) => Promise<void>;
   onCancel?: () => Promise<void>;
   controls?: ReactNode;
+  composerActions?: ReactNode;
   targets?: AgentComposerTargets;
   skills?: AgentComposerSkills;
   emptyState?: ReactNode;
@@ -173,10 +177,38 @@ function ThreadInput({behavior, ...props}: Omit<ComponentProps<typeof ComposerPr
     if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
     else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
   }, [active]);
-  if (behavior) return <ComposerPrimitive.Input {...props} {...behavior} autoFocus={false} cancelOnEscape={false} submitMode="none" />;
-  return <ComposerPrimitive.Input {...props} {...history} minRows={2} maxRows={7} onKeyDown={event => {
-    if (!composingKey(event.nativeEvent) && !event.currentTarget.hasAttribute('aria-controls')) history.onKeyDown(event);
-  }} />;
+  const [ime] = useState(() => new CompositionBoundary());
+  // A status update or a streamed segment must not steal the text cursor from
+  // a menu, the Code picker, or the editor's viewport.
+  const focus = behavior ? {
+    autoFocus: false, cancelOnEscape: false, submitMode: 'none' as const,
+    unstable_focusOnRunStart: false, unstable_focusOnScrollToBottom: false,
+    unstable_focusOnThreadSwitched: false,
+  } : {};
+  return <ComposerPrimitive.Input {...props} {...(behavior ?? history)} {...focus}
+    minRows={behavior?.minRows ?? 2} maxRows={behavior?.maxRows ?? 7}
+    onCompositionStart={() => ime.start()}
+    onCompositionEnd={event => ime.finish(event.nativeEvent.timeStamp)}
+    onBlur={() => ime.reset()}
+    onKeyUp={event => {
+      ime.release();
+      if (behavior && editsText(event.nativeEvent)) event.stopPropagation();
+    }}
+    onKeyDown={event => {
+      const input = ime.key(event.nativeEvent);
+      if (input !== 'ordinary') {
+        if (input === 'committed') event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (behavior) {
+        // Do not prevent normal insertion, shortcuts or IME candidate selection.
+        if (editsText(event.nativeEvent)) event.stopPropagation();
+        behavior.onKeyDown?.(event);
+      } else if (!event.currentTarget.hasAttribute('aria-controls')) {
+        history.onKeyDown(event);
+      }
+    }} />;
 }
 
 function ThreadSend({ id, label, enabled, content }: { id?: string; label: string; enabled: boolean; content?: ReactNode }) {
@@ -259,7 +291,10 @@ export function composerLayout(width: number, height: number, formHeight: number
   const size = width < 300 ? 'mini' : width < 350 ? 'small' : width < 460 ? 'medium' : 'large';
   const room = Math.max(0, Math.floor(spaceAboveBottom) - 6);
   const bottom = Math.min(Math.ceil(formHeight) + 6, Math.max(56, room - 128));
-  return {size, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
+  // Keyboard hints are supplementary. Keep the actions and send/stop target
+  // stable before revealing text, even on very wide, shallow dock layouts.
+  const hint = width < 560 || height < 240 ? 'none' : width < 680 ? 'send' : 'full';
+  return {size, hint, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
 }
 
 function useComposerLayout(active: boolean) {
@@ -273,6 +308,7 @@ function useComposerLayout(active: boolean) {
       if (!box.width || !bounds.height) return;
       const layout = composerLayout(box.width, bounds.height, box.height, box.bottom - bounds.top);
       composer.dataset.composerSize = layout.size;
+      composer.dataset.composerHint = layout.hint;
       composer.style.setProperty('--av-thread-height', layout.height + 'px');
       composer.style.setProperty('--av-menu-bottom', layout.bottom + 'px');
       composer.style.setProperty('--av-menu-height', layout.menuHeight + 'px');
@@ -284,6 +320,7 @@ function useComposerLayout(active: boolean) {
     return () => {
       observer.disconnect();
       delete composer.dataset.composerSize;
+      delete composer.dataset.composerHint;
       for (const key of ['--av-thread-height', '--av-menu-bottom', '--av-menu-height']) composer.style.removeProperty(key);
     };
   }, [active]);
@@ -293,7 +330,7 @@ function useComposerLayout(active: boolean) {
 export function AgentThread({
   mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
-  composerContent, onPaste, onDrop, sendContent,
+  composerContent, composerActions, onPaste, onDrop, sendContent,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const {thread, form} = useComposerLayout(!!(composerContent || skills || targets));
@@ -304,8 +341,8 @@ export function AgentThread({
     convertMessage: identity,
     isRunning: !!pending,
     onNew: async (message: AppendMessage) => {
-      const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim();
-      if (!input) return;
+      const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+      if (!input.trim()) return;
       if (!enabled || pending) throw new MessageNotSentError();
       try {
         await onSend(input);
@@ -350,20 +387,20 @@ export function AgentThread({
               {composerContent}
             </div>}
             <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={text.placeholder}
-              disabled={!inputEnabled && !pending} autoComplete="off" addAttachmentOnPaste={false} onPaste={onPaste} />
+              disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={onPaste} />
             {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
             {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}
-            <div className="av-agent-composer-footer">
-              <div className="av-agent-controls">
+            <AgentComposerFooter controls={<>
                 {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
                 {controls ?? <ComposerHint />}
-              </div>
+            </>}>
+              {composerActions}
               {pending
                 ? <ComposerPrimitive.Cancel className="av-agent-send" aria-label={text.stop} title={text.stop} disabled={!onCancel}>
                   <span aria-hidden="true">■</span>
                 </ComposerPrimitive.Cancel>
                 : <ThreadSend id={sendId} label={text.send} enabled={enabled} content={sendContent} />}
-            </div>
+            </AgentComposerFooter>
           </ComposerPrimitive.Root>
         </ComposerPrimitive.TriggerPopoverRoot>
       </div>

@@ -3,7 +3,8 @@ import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
   acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
-  inspectionKind, inspectionLabels, maxAttachments, maxReferences, maxTextPreview, prepareTurn,
+  composerMenuKey, shouldCapturePaste, inspectionKind, inspectionLabels,
+  maxAttachments, maxReferences, maxTextPreview, prepareTurn,
   selectionError, textAccept, type ComposerSource, type TurnInspection, type TurnContext,
 } from '../composer.js';
 import {
@@ -59,8 +60,10 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = clipboardFiles(event.clipboardData);
+    if (!shouldCapturePaste(event.clipboardData)) return;
     if (!pasted.length) return;
     event.preventDefault();
+    event.stopPropagation?.();
     add(pasted);
   }
 
@@ -305,13 +308,18 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
 
   useLayoutEffect(() => {
     if (disabled) setMenu(undefined);
-    else if (menu) popup.current?.focus({preventScroll: true});
+    else if (menu) {
+      popup.current?.focus({preventScroll: true});
+      popup.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({preventScroll: true});
+    }
   }, [menu, disabled]);
 
   useEffect(() => {
     if (!menu) return;
     const outside = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) setMenu(undefined);
+      if (root.current?.contains(event.target as Node)) return;
+      setMenu(undefined);
+      if (event.type === 'pointerdown') opener.current?.focus({preventScroll: true});
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
@@ -336,7 +344,49 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
 
   function pick(input: HTMLInputElement | null) {
     setMenu(undefined);
+    // Cancel or completion must return focus to the composer, not the hidden input.
+    const restore = () => finish();
+    input?.addEventListener('cancel', restore, {once: true});
+    input?.addEventListener('change', restore, {once: true});
     input?.click();
+  }
+
+  function focusChoice(event: React.KeyboardEvent<HTMLElement>, choice: 'first'|'last'|'next',
+    reverse = false) {
+    const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    if (!choices.length) return;
+    const current = choices.indexOf(event.target as HTMLButtonElement);
+    const index = choice === 'first' ? 0 : choice === 'last' ? choices.length - 1
+      : current < 0 ? 0 : (current + (reverse ? -1 : 1) + choices.length) % choices.length;
+    event.preventDefault();
+    choices[index].focus();
+  }
+
+  function onMenuKey(event: React.KeyboardEvent<HTMLElement>) {
+    const action = composerMenuKey(event.key, !!menu, composingKey(event.nativeEvent));
+    if (action.kind === 'none') return;
+    if (action.kind === 'escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(undefined);
+      opener.current?.focus({preventScroll: true});
+      return;
+    }
+    if (action.kind === 'first' || action.kind === 'last' || action.kind === 'next') {
+      focusChoice(event, action.kind, action.kind === 'next' ? action.reverse : false);
+      return;
+    }
+    if (action.kind === 'select') {
+      event.preventDefault();
+      (event.target as HTMLButtonElement).click();
+      return;
+    }
+    if (action.kind === 'open') {
+      const target = event.target as HTMLElement;
+      if (!root.current?.contains(target) || target.tagName === 'TEXTAREA') return;
+      const button = target.closest<HTMLButtonElement>('button[aria-label]');
+      if (button && !button.disabled) toggle(action.menu, button);
+    }
   }
 
   function trigger(name: Menu) {
@@ -347,15 +397,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     };
   }
 
-  return <div className="cm-composer-add" ref={root} onKeyDown={event => {
-    if (composingKey(event.nativeEvent)) return;
-    if (menu && event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setMenu(undefined);
-      opener.current?.focus({preventScroll: true});
-    }
-  }}>
+  return <div className="cm-composer-add" ref={root} onKeyDown={onMenuKey}>
     <button type="button" className="av-agent-mention-button" aria-label="添加附件、引用或 Skill" title="添加到本轮"
       disabled={disabled} {...trigger('add')}><Plus size={17} /></button>
     <button type="button" className="av-agent-mention-button" aria-label={referenceLabel}
@@ -382,16 +424,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       finish();
     }} />
     {menu && <div className="av-agent-mention-menu cm-composer-add-menu" id={menuId} key={menu} tabIndex={-1} ref={popup}
-      onKeyDown={event => {
-        if (composingKey(event.nativeEvent)) return;
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-        event.preventDefault();
-        const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
-        if (!choices.length) return;
-        const index = choices.indexOf(event.target as HTMLButtonElement);
-        const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1;
-        choices[next % choices.length]?.focus();
-      }}
+      onKeyDown={onMenuKey}
       role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>

@@ -87,7 +87,7 @@
   box-shadow: 0 3px 12px #0002;
 }
 .av-agent-composer:focus-within {
-  border-color: color-mix(in srgb, var(--av-agent-accent, #d6eea5) 55%, var(--av-agent-border, #394241));
+  border-color: var(--av-agent-focus-border, var(--av-agent-accent, #d6eea5));
 }
 .av-agent-composer textarea {
   width: 100%;

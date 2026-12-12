@@ -1,3 +1,4 @@
+import { dictationCapability, dictationIntent, dictationResult, type DictationTransport } from './dictation.js';
 import { currentSession, offline, sameRun, scoped, sendContext, type AssistantClient, type ViewState } from './client.js';
 import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
@@ -14,6 +15,7 @@ export type HostIntent =
 
 export interface HostTransport {
   read(): Promise<ViewState>;
+  dictation?: DictationTransport;
   /** Read-only, scoped to a turn already observed in an authoritative snapshot. */
   readProgress?(sessionId: string, runKey: string, attempt?: number): Promise<HostProgress | null>;
   /** Only on explicit generation-capable hosts. Frames must carry `attempt`. */
@@ -57,6 +59,9 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
     canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
     canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
     workspace: workspaceCapability(value.workspace),
+    dictation: sessionId && client.dictation ? dictationCapability(value.dictation) : undefined,
+    ...(value.reconnected === true && !sessionId && identifier(value.previousSessionId)
+      ? {reconnected:true as const, previousSessionId:value.previousSessionId} : {}),
   };
 }
 
@@ -85,6 +90,15 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let snapshot = offline();
   let closed = false;
   let writing = false;
+  let recorder: {id:string; session:string; agent:string} | undefined;
+  const abortRecorder = () => {
+    const active = recorder;
+    recorder = undefined;
+    if (active && bridge.dictation) {
+      const stop = dictationIntent('cancel', active.session, active.id);
+      if (stop) void bridge.dictation(stop).catch(() => {});
+    }
+  };
   let reading: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const progressAttempts = bridge.progressAttempts === true;
@@ -92,6 +106,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
     if (closed || sameData(next, snapshot)) return;
+    if (recorder && (recorder.session !== next.sessionId || recorder.agent !== next.agent?.id ||
+        !next.dictation || !next.connected || next.pending)) abortRecorder();
     snapshot = next;
     for (const notify of listeners) notify();
   };
@@ -143,7 +159,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   async function dispatch(id: string, intent: HostIntent, mode?: 'coding' | 'simple') {
     const rendered = snapshot;
     const agent = requireBinding(id);
-    if (writing) throw new Error('Host operation pending');
+    if (writing || recorder) throw new Error('Host operation pending');
     writing = true;
     clearTimeout(timer);
     try {
@@ -192,6 +208,35 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}, mode),
     cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
   };
+  if (typeof bridge.dictation === 'function') {
+    const invoke = bridge.dictation.bind(bridge);
+    client.dictation = async input => {
+      const {action, sessionId, recordingId, language} = input;
+      const agent = requireBinding(instanceId);
+      const command = dictationIntent(action, sessionId, recordingId, language);
+      if (!command || !snapshot.dictation || snapshot.sessionId !== sessionId ||
+          !['start', 'read', 'finish', 'cancel'].includes(action)) throw new Error('Invalid dictation scope');
+      if (action === 'start') {
+        if (recorder || writing || snapshot.pending || !snapshot.canSend || !language ||
+            !snapshot.dictation.languages.includes(language)) throw new Error('Dictation unavailable');
+        recorder = {id:recordingId, session:sessionId, agent:agent.id};
+      }
+      const owner = recorder;
+      if (!owner || owner.id !== recordingId || owner.agent !== agent.id || owner.session !== sessionId) {
+        throw new Error('Dictation selection changed');
+      }
+      try {
+        const result = dictationResult(await invoke(command), recordingId);
+        if (closed || !result || recorder !== owner || snapshot.sessionId !== sessionId ||
+            snapshot.agent?.id !== agent.id) throw new Error('Stale dictation result');
+        if (['cancelled','ended','error'].includes(result.state)) recorder = undefined;
+        return result;
+      } catch (err) {
+        if (recorder === owner) abortRecorder();
+        throw err;
+      }
+    };
+  }
   if (typeof bridge.returnHostFocus === 'function') {
     client.returnHostFocus = async (id, target) => {
       const rendered = snapshot;
@@ -209,7 +254,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     expected?: string,
   ) {
     const rendered = snapshot;
-    if (writing) throw new Error('Host operation pending');
+    if (writing || recorder) throw new Error('Host operation pending');
     writing = true;
     clearTimeout(timer);
     try {
@@ -250,6 +295,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     client,
     dispose() {
       closed = true;
+      abortRecorder();
       clearTimeout(timer);
       listeners.clear();
       snapshot = offline();

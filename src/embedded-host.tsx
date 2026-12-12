@@ -33,8 +33,8 @@ type Embedded = NonNullable<ReturnType<typeof embeddedHost>>;
 
 export function HostPanel({host, onReturn}: {host: Embedded; onReturn?: () => void}) {
   const {name, panel} = host.policy;
-  return <div className="dc-host-panel" data-dcc-slot="panel">
-    <strong>{name}</strong><span>{panel}</span>
+  return <div className="dc-host-panel" data-dcc-slot="panel" title={name + " · " + panel}>
+    <strong>{name}</strong><span className="dc-host-location">{panel}</span>
     {onReturn && <button type="button" className="dc-host-return" onClick={onReturn}
       aria-label={'返回 ' + name} title={'返回 ' + name + (host.policy.reserve.includes('Escape') ? '' : ' (Esc)')}><CornerUpLeft size={15} aria-hidden /></button>}
   </div>;

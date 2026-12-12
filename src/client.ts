@@ -1,3 +1,4 @@
+import type { DictationCapability, DictationTransport } from './dictation.js';
 import { hostPolicy, type HostAppearance, type HostSpecialty } from './conversation/HostTheme.js';
 import type { PublishedImage } from './conversation/images.js';
 import type { PublicDetail, HostNotice } from './presentation.js';
@@ -42,10 +43,15 @@ export interface ViewState {
   composer?: ComposerCapabilities;
   /** Trusted host advertisement for the optional Code-mode workspace picker. */
   workspace?: WorkspaceCapability;
+  dictation?: DictationCapability;
+  /** Read-only continuity hint. Does not transfer a session, run or capability. */
+  previousSessionId?: string;
+  reconnected?: true;
 }
 export interface AssistantClient {
   /** Immutable for the lifetime of the mount. A host change requires unmount/remount. */
   readonly instanceId: string;
+  dictation?: DictationTransport;
   getSnapshot(): ViewState;
   /** An optional, narrow native focus handoff. The host validates the destination. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
@@ -123,7 +129,8 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
     if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
     if (intent.kind === 'send' && session && latest.canSend === true && rendered.canSend === true && intent.text.trim()) {
-      const text = intent.text.trim();
+      // Preserve indentation and trailing line breaks in code and pasted snippets.
+      const text = intent.mode === 'coding' || /[\r\n]/.test(intent.text) ? intent.text : intent.text.trim();
       const context = sendContext(text, intent.context, latest, rendered, intent.mode);
       if (context?.workspaceId) return client.send(instance, session.id, text, context, intent.mode);
       return context ? client.send(instance, session.id, text, context) : client.send(instance, session.id, text);

@@ -173,6 +173,41 @@ export function clipboardFiles(data: DataTransfer): File[] {
   });
 }
 
+export type ComposerKeyAction =
+  | {kind: 'none'}
+  | {kind: 'open'; menu: 'add' | 'references' | 'skills'}
+  | {kind: 'escape'}
+  | {kind: 'first'}
+  | {kind: 'last'}
+  | {kind: 'next'; reverse?: boolean}
+  | {kind: 'select'};
+
+/** Trigger keys are explicit and never depend on an IME composition result. */
+export function composerMenuKey(key: string, open: boolean, composing = false): ComposerKeyAction {
+  if (composing || key === 'Dead' || key === 'Process') return {kind: 'none'};
+  if (key === 'Escape' && open) return {kind: 'escape'};
+  if (open) {
+    if (key === 'Home') return {kind: 'first'};
+    if (key === 'End') return {kind: 'last'};
+    if (key === 'ArrowDown') return {kind: 'next'};
+    if (key === 'ArrowUp') return {kind: 'next', reverse: true};
+    if (key === 'Tab') return {kind: 'next'};
+    if (key === 'Enter' || key === ' ') return {kind: 'select'};
+    return {kind: 'none'};
+  }
+  if (key === '+' || key === 'Add') return {kind: 'open', menu: 'add'};
+  if (key === '@') return {kind: 'open', menu: 'references'};
+  if (key === '$') return {kind: 'open', menu: 'skills'};
+  return {kind: 'none'};
+}
+
+/** Only file/image pastes are intercepted. Plain text stays in the native textarea. */
+export function shouldCapturePaste(data: DataTransfer | null | undefined): boolean {
+  if (!data) return false;
+  return clipboardFiles(data).length > 0 ||
+    Array.from(data.items ?? []).some(item => item.kind === 'file');
+}
+
 export interface ComposerSelection extends HandoffIds {
   files: readonly File[];
   references: readonly string[];
@@ -257,7 +292,7 @@ function checkMessageSize(text: string, choice?: HandoffChoice) {
   if (choice?.kind === 'target') {
     const problem = handoffTextError(text);
     if (problem) throw new ComposerInputError(problem);
-  } else if (utf8.encode(text.trim()).length > maxMessageBytes) {
+  } else if (utf8.encode(text).length > maxMessageBytes) {
     throw new ComposerInputError('消息超过 16 KiB，请缩短后发送。');
   }
 }

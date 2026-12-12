@@ -174,12 +174,12 @@ test('the compact workspace controls render only in coding mode for a capable ho
   const coding = renderToStaticMarkup(createElement(Assistant, {client}));
   assert.match(coding, /aria-label="更换工作区"/);
   assert.match(coding, /aria-label="移除工作区"/);
-  assert.match(coding, /cm-workspace-label[^>]*>背包工程<\/span>/);
+  assert.match(coding, /av-agent-project-label[^>]*>背包工程<\/span>/);
   storage.set('dcc-buddy:conversation-mode:v1', 'simple');
-  assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /cm-workspace-controls/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /av-agent-project/);
   storage.set('dcc-buddy:conversation-mode:v1', 'coding');
   client.getSnapshot = () => snapshot({host:{id:'maya'}});
-  assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /cm-workspace-controls/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /av-agent-project/);
   client.getSnapshot = () => snapshot({host:{id:'maya'}, workspace:{supported:true, selected:workspace},
     pending:{key:'run', input:'x', text:''}, canSend:false, canCancel:true});
   assert.match(renderToStaticMarkup(createElement(Assistant, {client})), /aria-label="更换工作区"[^>]*disabled/);

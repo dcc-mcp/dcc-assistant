@@ -1,8 +1,10 @@
-import { lazy, Suspense, useDeferredValue, type ReactNode } from 'react';
+import { lazy, Suspense, useDeferredValue, useRef, type ReactNode } from 'react';
 import { ActivityDots, useVisibleActivity } from './ActivityDots.js';
 import { CopyButton } from './CopyButton.js';
 import { Gallery } from './Gallery.js';
 import type { Picture } from './images.js';
+import { useThrottledStreamingValue } from './useThrottledStreamingValue.js';
+import { useSmoothStreamedText } from './useSmoothStreamedText.js';
 
 const Markdown = lazy(() => import('./Markdown.js'));
 
@@ -28,12 +30,19 @@ export interface ReplyProps {
 export function ConversationReply({ text, running, waiting, copy, pictures, activity, showActivityDots = true }: ReplyProps) {
   const deferred = useDeferredValue(text);
   // A replacement or the final frame must never lag behind a previous partial.
-  const visible = running && deferred && text.startsWith(deferred) ? deferred : text;
+  const settled = running && deferred && text.startsWith(deferred) ? deferred : text;
+  // Smooth only genuine appended deltas. The exact final/replaced text is never delayed.
+  const visible = useSmoothStreamedText(settled, running);
+  const growth = useRef(visible);
+  const appending = running && visible.startsWith(growth.current);
+  growth.current = visible;
+  // Bound expensive Markdown commits without holding back the settled reply.
+  const markdownText = useThrottledStreamingValue(visible, appending, 160);
   return <div className="dc-reply" data-streaming={running}>
     {activity}
     {visible && <div className="av-agent-reply dc-prose" aria-busy={running && showActivityDots}>
       <Suspense fallback={<div className="av-agent-user-text">{visible}</div>}>
-        <Markdown content={visible} />
+        <Markdown content={appending ? markdownText : visible} />
       </Suspense>
     </div>}
     {pictures && <Gallery pictures={pictures} />}

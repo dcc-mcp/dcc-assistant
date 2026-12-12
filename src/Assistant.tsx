@@ -1,3 +1,6 @@
+import { SessionDrafts, type DraftOwner } from './session-drafts.js';
+import { AgentProjectPicker } from './agent-ui/composer-controls.js';
+import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Circle, Moon, Plus, Sun } from 'lucide-react';
 import { AgentWorkspace, type AgentWorkspacePanel } from './agent-ui/workspace.js';
@@ -60,8 +63,27 @@ export function Assistant({client, motionPreference}: {
   }, [panel]);
   const pending = session ? view.pending : undefined;
   const scope = JSON.stringify([view.instanceId, view.agent?.id, session?.id]);
+  const [drafts] = useState(()=>new SessionDrafts());
+  const [interrupted, setInterrupted] = useState<DraftOwner>();
+  const owner = useMemo(() => view.connected && view.agent && session
+    ? { instanceId:view.instanceId, agentId:view.agent.id, sessionId:session.id } : undefined,
+    [view.connected,view.instanceId,view.agent?.id,session?.id]);
+  const lastOwner = useRef<DraftOwner | undefined>(undefined);
+  useEffect(()=>{
+    const last=lastOwner.current;
+    if (owner) {
+      lastOwner.current=owner;
+      setInterrupted(undefined);
+    } else if (last && client?.instanceId === last.instanceId && (!view.connected ||
+        (view.agent?.id === last.agentId && (!view.previousSessionId || view.previousSessionId === last.sessionId)))) {
+      setInterrupted(last);
+    }
+  },[client,owner,view.connected,view.agent?.id,view.previousSessionId]);
+  const restorable = interrupted && !owner && view.connected && view.instanceId===interrupted.instanceId &&
+    view.agent?.id===interrupted.agentId && view.canCreate ? interrupted : undefined;
   const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
   const [error, setError] = useState<string | null>(null);
+  const [recovered, setRecovered] = useState<{sessionId:string;prompt:string}>();
   const visibleError = !notice && error === errorScope;
   // A terminal snapshot can still carry the last fragment until history catches up.
   const settled = view.outcome === 'success' || view.outcome === 'failed';
@@ -78,11 +100,19 @@ export function Assistant({client, motionPreference}: {
         poster={active ? posterFor(profile, state) : undefined}
         motionPreference={active ? motionPreference : 'off'}
         motion={active ? pose => motionFor(profile, pose) : undefined} />;
-  const run = async (intent: Intent) => {
+  const run = async (intent: Intent, recover?: DraftOwner) => {
     if (lock.current) throw new Error('正在处理');
     lock.current = true; setBusy(true); setError(null);
     try {
       await act(client, view, intent);
+      if (recover && client && intent.kind==='create') {
+        const latest=scoped(client,client.getSnapshot());
+        const destination=currentSession(latest);
+        if (destination && latest.agent && !latest.messages.length && !latest.pending) {
+          const text=drafts.move(recover,{instanceId:latest.instanceId,agentId:latest.agent.id,sessionId:destination.id});
+          if (text) setRecovered({sessionId:destination.id,prompt:text});
+        }
+      }
       if ((intent.kind === 'open' || intent.kind === 'create') && panel === 'history') {
         returnFocus.current = true; setPanel('conversation');
       }
@@ -90,30 +120,39 @@ export function Assistant({client, motionPreference}: {
     catch (cause) { setError(errorScope); throw cause; }
     finally { lock.current = false; setBusy(false); }
   };
-  const enabled = !!session && view.canSend && !busy && !pending;
-  const locked = !view.connected || busy || !!view.pending;
+  const [speakingIn, setSpeakingIn] = useState<string>();
+  const recording = speakingIn === scope;
+  const enabled = !!session && view.canSend && !busy && !pending && !recording;
+  const locked = !view.connected || busy || !!view.pending || recording;
   const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   const workspace = view.workspace?.supported ? view.workspace : undefined;
   const workspaceControls = session && mode === 'coding' && workspace && (client?.chooseWorkspace || client?.clearWorkspace)
-    ? <span className="cm-workspace-controls" data-dcc-slot="workspace">
-        {workspace.selected && <span className="cm-workspace-label" title={workspace.selected.label} aria-live="polite">{workspace.selected.label}</span>}
-        <button type="button" aria-label={workspace.selected ? '更换工作区' : '选择工作区'}
-          title={workspace.selected ? workspace.selected.label : '选择工作区'} disabled={locked || !client?.chooseWorkspace}
-          onClick={() => void run({kind: 'chooseWorkspace'}).catch(noop)}>{workspace.selected ? '更换' : '选择工作区'}</button>
-        {workspace.selected && <button type="button" aria-label="移除工作区" title="移除工作区"
-          disabled={locked || !client?.clearWorkspace}
-          onClick={() => void run({kind: 'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop)}>移除</button>}
-      </span>
+    ? <AgentProjectPicker selectedName={workspace.selected?.label} disabled={locked}
+        labels={{choose:'选择工作区', change:'更换工作区', clear:'移除工作区'}}
+        onChoose={client?.chooseWorkspace && (() => void run({kind:'chooseWorkspace'}).catch(noop))}
+        onClear={client?.clearWorkspace && workspace.selected ? () =>
+          void run({kind:'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop) : undefined} />
+    : undefined;
+  const voice = session && view.dictation && client?.dictation
+    ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
+        disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
+        onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
   return <AgentWorkspace className="cm-workbench" preset={embedded ? 'dcc' : 'desktop'}
     surfaceProps={embedded?.root} layout={embedded?.layout ?? {historyPercent: 17, previewPercent: 18}}
     toolbar={<>{!embedded && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}
       {surface && newChat && panel === 'conversation' && <button type="button" className="cm-icon cm-compact-new-chat"
         aria-label="新对话" title="新对话" disabled={locked} onClick={newChat}><Plus size={17} /></button>}
-      <label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode} disabled={busy}
+      <label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode} disabled={busy || recording}
       onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label>{!embedded && <ThemeButton />}</>}
-    notices={(notice || visibleError) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
+    notices={(notice || visibleError || restorable) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
+      {restorable && <div className="cm-reconnected" role="status">
+        <span>已重新连接。旧任务未重发，请重新选择工作区和附件。</span>
+        <button type="button" disabled={locked} onClick={()=>void run({kind:'create'},restorable).catch(noop)}>
+          {drafts.read(restorable) ? '新建对话并恢复草稿' : '开始新对话'}
+        </button>
+      </div>}
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
       {visibleError && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
     </div>}
@@ -124,12 +163,12 @@ export function Assistant({client, motionPreference}: {
       onSession={id => void run({kind:'open',id}).catch(noop)}
       onNew={newChat} />}>
     <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
-      {embedded && <HostPanel host={embedded} onReturn={returnToHost} />}
       <header className="cm-chat-header">
         <div className="cm-conversation-identity" data-assistant-role={role.id} title={role.label}>{view.agent ? portrait(40, !!session) : <span className="dc-buddy" aria-hidden />}<div className="cm-chat-heading">
           <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
-          {session && <p className="cm-identity-detail">{session.title || session.id}</p>}
+          {session?.title && <p className="cm-identity-detail" title={session.title}>{session.title}</p>}
         </div></div>
+        {embedded && <HostPanel host={embedded} onReturn={returnToHost} />}
         {surface && <label className="cm-icon cm-reading-scale" title={`对话字号 · ${scale}%`}>
           <span aria-hidden="true">Aa</span>
           <select aria-label="对话字号" value={scale} onChange={event => chooseScale(event.target.value)}>
@@ -139,8 +178,8 @@ export function Assistant({client, motionPreference}: {
         <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}</span>
       </header>
       {embedded && session && <HostFields host={view.host} />}
-      {workspaceControls}
-      <CueMeshThread mode={mode} key={scope} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
+      <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
+        draft={recovered && recovered.sessionId===session?.id ? recovered : undefined} project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
@@ -154,7 +193,7 @@ export function Assistant({client, motionPreference}: {
                 workspaceId: workspace.selected.id}
             : context,
         })}
-        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={embedded ? <HostHint host={embedded} /> : null}
+        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={embedded ? <HostHint host={embedded} /> : null}
         emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={portrait(72)} />
     </section>
   </AgentWorkspace>;

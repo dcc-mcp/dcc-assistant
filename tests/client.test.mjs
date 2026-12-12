@@ -51,3 +51,12 @@ test('assistant Markdown preserves readable formatting without links, image requ
   const result=renderToStaticMarkup(createElement(Markdown,{content:'**Strong** [visit](https://example.invalid) ![photo](https://example.invalid/image.png) <iframe src="https://example.invalid" />'}));
   assert.match(result,/<strong>Strong<\/strong>/); assert.doesNotMatch(result,/<(?:a |img|iframe)|https?:/);
 });
+
+test('the shared client preserves the indentation of Code and multiline drafts',async()=>{
+  const {calls,render,client}=fixture();
+  const code='    print("模型")\n';
+  const snippet='    # review\n    return 1\n';
+  await act(client,render,{kind:'send',text:code,mode:'coding'});
+  await act(client,render,{kind:'send',text:snippet,mode:'simple'});
+  assert.deepEqual(calls.map(call=>call[3]),[code,snippet]);
+});
