@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, lazy, Suspense, useContext, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import {
   ActionBarPrimitive, AssistantRuntimeProvider, ComposerPrimitive,
   MessageNotSentError, MessagePrimitive, ThreadPrimitive, useAuiState, useExternalStoreRuntime,
@@ -72,6 +72,9 @@ export interface AgentThreadProps {
   enabled: boolean;
   /** Allow editing a draft while the host temporarily prevents sending. */
   inputEnabled?: boolean;
+  composerContent?: ReactNode;
+  onPaste?: ComponentProps<typeof ComposerPrimitive.Input>['onPaste'];
+  onDrop?: ComponentProps<typeof ComposerPrimitive.Root>['onDrop'];
   onSend: (content: string) => Promise<void>;
   onCancel?: () => Promise<void>;
   controls?: ReactNode;
@@ -149,6 +152,17 @@ const identity = (message: ThreadMessageLike) => message;
 
 function ThreadInput(props: ComponentProps<typeof ComposerPrimitive.Input>) {
   const history = unstable_useComposerInputHistory();
+  const active = unstable_useTriggerPopoverAriaProps()["aria-activedescendant"];
+  useLayoutEffect(() => {
+    if (!active) return;
+    const item = document.getElementById(active);
+    const menu = item?.closest<HTMLElement>('[role="listbox"]');
+    if (!item || !menu) return;
+    // Scroll the suggestions only, never the surrounding dock or transcript.
+    const row = item.getBoundingClientRect(), bounds = menu.getBoundingClientRect();
+    if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
+  }, [active]);
   return <ComposerPrimitive.Input {...props} {...history} minRows={2} maxRows={7} />;
 }
 
@@ -160,11 +174,48 @@ function ThreadSend({ id, label, enabled }: { id?: string; label: string; enable
   </ComposerPrimitive.Send>;
 }
 
+// Use the pane, not screen pixels. CEF 90 has ResizeObserver but no container queries.
+export function composerLayout(width: number, height: number, formHeight: number, spaceAboveBottom: number) {
+  const size = width < 300 ? 'mini' : width < 350 ? 'small' : width < 460 ? 'medium' : 'large';
+  // Prefer the space above the entire composer. In a short dock overlap the draft,
+  // keeping the footer and both ends of the scrollable popup inside the pane.
+  const room = Math.max(0, Math.floor(spaceAboveBottom) - 6);
+  const bottom = Math.min(Math.ceil(formHeight) + 6, Math.max(46, room - 128));
+  return {size, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
+}
+
+function useComposerLayout() {
+  const thread = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const pane = thread.current, composer = form.current;
+    if (!pane || !composer) return;
+    const measure = () => {
+      const bounds = pane.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const box = composer.getBoundingClientRect();
+      const layout = composerLayout(bounds.width, bounds.height, box.height, box.bottom - bounds.top);
+      pane.dataset.threadSize = layout.size;
+      pane.style.setProperty('--av-thread-height', layout.height + 'px');
+      composer.style.setProperty('--av-menu-bottom', layout.bottom + 'px');
+      composer.style.setProperty('--av-menu-height', layout.menuHeight + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, []);
+  return {thread, form};
+}
+
 export function AgentThread({
   mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels,
+  composerContent, onPaste, onDrop,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
+  const {thread, form} = useComposerLayout();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const components = useMemo(() => ({
     UserMessage,
@@ -209,14 +260,19 @@ export function AgentThread({
       const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim();
       if (!input) return;
       if (!enabled || pending) throw new MessageNotSentError();
-      await onSend(input);
+      try {
+        await onSend(input);
+      } catch {
+        // assistant-ui restores the detached draft only for a rejected submission.
+        throw new MessageNotSentError();
+      }
     },
     onCancel,
   });
 
   return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension }}>
     <AssistantRuntimeProvider runtime={runtime}>
-    <ThreadPrimitive.Root className="av-agent-thread">
+    <ThreadPrimitive.Root className="av-agent-thread" ref={thread}>
       <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>
         <div className="av-agent-messages">
           {!content.length && emptyState && <div className="av-agent-empty">{emptyState}</div>}
@@ -229,16 +285,30 @@ export function AgentThread({
           <button className="av-agent-secondary av-agent-latest" type="button">{text.latest}</button>
         </ThreadPrimitive.ScrollToBottom>
         <ComposerPrimitive.TriggerPopoverRoot>
-          <ComposerPrimitive.Root className="av-agent-composer">
-            {targets && <ComposerTarget {...targets} />}
-            {skills && <ComposerSkillSelections {...skills} />}
+          <ComposerPrimitive.Root className="av-agent-composer" ref={form}
+            onDragOver={event => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = onDrop ? 'copy' : 'none';
+            }}
+            onDrop={event => {
+              if (!event.dataTransfer.files.length) return;
+              event.preventDefault();
+              onDrop?.(event);
+            }}>
+            <div className="av-agent-context">
+              {targets && <ComposerTarget {...targets} />}
+              {skills && <ComposerSkillSelections {...skills} />}
+              {composerContent}
+            </div>
             <ThreadInput ref={inputRef} id={inputId} aria-label={text.input} placeholder={text.placeholder}
-              disabled={!inputEnabled && !pending} autoComplete="off" addAttachmentOnPaste={false} />
-            {targets && <ComposerTargetMenu {...targets} />}
+              disabled={!inputEnabled && !pending} autoComplete="off" addAttachmentOnPaste={false}
+              onPaste={onPaste} />
+            {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
             {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}
             <div className="av-agent-composer-footer">
               <div className="av-agent-controls">
-                {targets && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
+                {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
                 {controls}
               </div>
               {pending

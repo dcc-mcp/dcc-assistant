@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, SeparatorOverlay, type Layout } from "react-resizable-panels";
 
 export type AgentWorkspacePanel = "history" | "conversation" | "preview";
@@ -51,7 +51,7 @@ export function AgentWorkspace({
   selectedPanel, onPanelChange, preset = "desktop", layout, layoutKey,
 }: AgentWorkspaceProps) {
   const [active, setActive] = useState<AgentWorkspacePanel>("conversation");
-  const [compact, setCompact] = useState(preset === "dcc");
+  const [compact, setCompact] = useState(true);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const { compactBelow, historyPercent, previewPercent } = { ...presets[preset], ...layout };
@@ -75,11 +75,15 @@ export function AgentWorkspace({
     : undefined;
   const savedLayout = useMemo(() => loadLayout(storageKey, panelIds), [storageKey, panelIds]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    setCompact(element.clientWidth < compactBelow);
-    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < compactBelow));
+    const resize = (width: number) => {
+      element.dataset.narrow = String(width <= 480);
+      setCompact(width < compactBelow);
+    };
+    resize(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => resize(entry.contentRect.width));
     observer.observe(element);
     return () => observer.disconnect();
   }, [compactBelow]);
@@ -105,17 +109,17 @@ export function AgentWorkspace({
       <SeparatorOverlay className="av-agent-resize-guide" />
       {hasHistory && <Panel key="history" id={`${id}-history`} className="av-agent-history"
         data-pane="history" data-active={panel === "history"} defaultSize={`${historyPercent}%`}
-        minSize={160} maxSize="40%" style={{ overflow: "hidden" }}>{history}</Panel>}
+        minSize={compact ? 0 : 160} maxSize={compact ? "100%" : "40%"} style={{ overflow: "hidden" }}>{history}</Panel>}
       {hasHistory && <Separator key="history-separator" className="av-agent-separator"
         aria-label={resizeLabels?.history ?? "Resize history pane"} />}
       <Panel key="conversation" id={`${id}-conversation`} className="av-agent-conversation"
         data-pane="conversation" data-active={panel === "conversation"}
-        minSize={320} style={{ overflow: "hidden" }}>{children}</Panel>
+        minSize={compact ? 0 : 320} style={{ overflow: "hidden" }}>{children}</Panel>
       {hasPreview && <Separator key="preview-separator" className="av-agent-separator"
         aria-label={resizeLabels?.preview ?? "Resize preview pane"} />}
       {hasPreview && <Panel key="preview" id={`${id}-preview`} className="av-agent-preview"
         data-pane="preview" data-active={panel === "preview"} defaultSize={`${previewPercent}%`}
-        minSize={200} maxSize="45%" style={{ overflow: "hidden" }}>{preview}</Panel>}
+        minSize={compact ? 0 : 200} maxSize={compact ? "100%" : "45%"} style={{ overflow: "hidden" }}>{preview}</Panel>}
     </Group>
   </div>;
 }

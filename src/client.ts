@@ -1,5 +1,6 @@
 import type { PublicDetail, HostNotice } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
+import type { ComposerCapabilities, TurnContext } from './composer.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent { id: string; name?: string | null }
@@ -18,6 +19,7 @@ export interface ViewState {
   canSend: boolean;
   canCancel: boolean;
   canCreate: boolean;
+  composer?: ComposerCapabilities;
 }
 export interface AssistantClient {
   /** Immutable for the lifetime of the mount. A host change requires unmount/remount. */
@@ -26,7 +28,7 @@ export interface AssistantClient {
   subscribe(onChange: () => void): () => void;
   openSession(instanceId: string, id: string): Promise<void>;
   createSession(instanceId: string, agentId: string): Promise<void>;
-  send(instanceId: string, sessionId: string, text: string): Promise<void>;
+  send(instanceId: string, sessionId: string, text: string, context?: TurnContext): Promise<void>;
   cancel(instanceId: string, sessionId: string, runKey: string): Promise<void>;
 }
 const empty: ViewState = Object.freeze({ connected: false, instanceId: '', sessions: [], messages: [], canSend: false, canCancel: false, canCreate: false });
@@ -37,7 +39,7 @@ export function scoped(client: AssistantClient | undefined, view: ViewState): Vi
 export function currentSession(view: ViewState) {
   return view.connected && view.sessionId ? view.sessions.find(s => s.id === view.sessionId && s.agent_id === view.agent?.id) : undefined;
 }
-export type Intent = {kind: 'send'; text: string} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'};
+export type Intent = {kind: 'send'; text: string; context?: TurnContext} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'};
 /** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
 export async function act(client: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
   const latest = client && scoped(client, client.getSnapshot());
@@ -47,7 +49,12 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
   if (!latest.pending && !rendered.pending) {
     if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
-    if (intent.kind === 'send' && session && latest.canSend === true && intent.text.trim()) return client.send(instance, session.id, intent.text.trim());
+    if (intent.kind === 'send' && session && latest.canSend === true && intent.text.trim()) {
+      if (intent.context && !latest.composer) throw new Error('当前宿主不支持引用或附件。');
+      return intent.context
+        ? client.send(instance, session.id, intent.text.trim(), intent.context)
+        : client.send(instance, session.id, intent.text.trim());
+    }
   }
   throw new Error('当前会话不允许此操作。');
 }

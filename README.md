@@ -27,10 +27,26 @@ Alternatively, with the browser installed: `vx just validate`. For an installed 
 ## Host integration
 
 1. Serve or map the verified ZIP **as a directory tree** under a host-controlled, module-capable local origin. Preserve the paths and JavaScript/CSS MIME types; raw `file://` is unsupported. Open the root `index.html` for the disconnected view. Do not enable a privileged generic JS bridge in this view. No session, network, or file privileges are necessary to render it.
-2. For a bound host use a separate, trusted application entry on that origin: load the stylesheet referenced by the packaged index and `import { mountAssistant } from './host.js'`. Call `const unmount = mountAssistant(container, client)` with an implementation of [AssistantClient](src/client.ts). Do **not** also mount the unbound entry in this document. Neither host discovery nor runtime services are part of this repository.
+2. From trusted host code, import `./host.js` on the same origin and call `mountHostAssistant(container, instanceId, transport)`. The transport reads an authorized snapshot and dispatches only the typed conversation intents. This mounts the shared UI in the packaged index and disposes its poller on unmount. Native callers can pass `{surface: 'maya'}` as the fourth argument to select a shared host presentation. The palette, label, and advertised context action can vary by host. The instance scope remains in the authorized transport. Hosts that already implement [AssistantClient](src/client.ts) can call `mountAssistant(container, client)` directly.
 3. Supply immutable snapshots through `getSnapshot()` and `subscribe()`. `instanceId` identifies a single active instance; snapshots and operations must match. The host must scope and authorize every read and mutation (including agent/session/run ownership), return only visible main sessions and revalidate at dispatch. `send` resolves once accepted, not when the model finishes; publish `pending` changes and final history through the subscription. Replace snapshots atomically and explicitly disconnect on loss of scope. On instance replacement, call `unmount()`, destroy old subscriptions, and mount a new client. Incomplete, revoked, read-only or stale context must never enable sending.
 
 There is **no implemented live broker** here: [Desktop adoption](https://github.com/dcc-mcp/dcc-mcp-desktop/issues/32) owns the native integration. A host must never pass keys, filesystem handles, raw command clients or unfiltered RPC to a web page. Assistant Markdown renders links/images as inert descriptions; no raw HTML or active embeds. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [TRADEMARKS.md](TRADEMARKS.md).
+
+## Native consumers
+
+[The shared host SDK](https://github.com/dcc-mcp/dcc-assistant-host) verifies the same archive on all five Python hosts. Host windows belong to their AuroraView adapters. The native client owns registration checks and loopback transport. A page receives only the typed AssistantClient surface. A missing or revoked grant leaves the page disconnected.
+
+The host-specific activation and teardown paths are maintained with each plugin.
+
+| Plugin | Host integration |
+| --- | --- |
+| [Maya](https://github.com/dcc-mcp/maya-assistant) | AuroraView Maya child view inside an owned dock |
+| [Houdini](https://github.com/dcc-mcp/houdini-assistant) | Houdini Python Panel or floating tool |
+| [3ds Max](https://github.com/dcc-mcp/3dsmax-assistant) | Native macro action and a dock from AuroraView 3ds Max |
+| [Blender](https://github.com/dcc-mcp/blender-assistant) | BlenderSession add-on |
+| [Unreal](https://github.com/dcc-mcp/unreal-assistant) | UE 5 packaged Slate dock or a separate Win64 UE 4.18 native companion |
+
+To reproduce the integration archive without opening a browser, install locked dependencies with `npm ci --ignore-scripts`, run `npm test`, `npm run build` and `npm run archive`. The preview uses the existing release name and an independent SHA-256 pin. These commands do not validate an interactive native window. See the [frame sampling guide](tools/performance/README.md) for the distinction between host ticks, compositor presentation and application callbacks.
 
 ## Maintainer release procedure (not run by CI)
 

@@ -11,6 +11,7 @@ export interface AgentTarget {
 
 export interface AgentComposerTargets {
   items: readonly AgentTarget[];
+  showButton?: boolean;
   selectedId?: string;
   onSelect: (id?: string) => void;
   label?: string;
@@ -50,7 +51,7 @@ export function ComposerSkillSelections({ items, selectedIds, disabled, onRemove
 
 type TriggerAdapter = NonNullable<ComponentProps<typeof ComposerPrimitive.TriggerPopover>["adapter"]>;
 
-const matchTarget: TriggerMatcher = (text, _trigger, cursor) => {
+export const matchTarget: TriggerMatcher = (text, _trigger, cursor) => {
   const before = text.slice(0, cursor);
   const match = /(?:^|\s)@([^@$\r\n]{0,96})$/u.exec(before);
   if (!match) return null;
@@ -122,8 +123,8 @@ export function ComposerTargetMenu({ items, onSelect, label, emptyLabel }: Agent
     search(query) {
       const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
       return items
-        .filter(({ label, badge, detail, keywords }) => {
-          const haystack = [label, badge, detail, ...(keywords ?? [])].join(" ").toLocaleLowerCase();
+        .filter(({ id, label, badge, detail, keywords }) => {
+          const haystack = [id, label, badge, detail, ...(keywords ?? [])].join(" ").toLocaleLowerCase();
           return words.every((word) => haystack.includes(word));
         })
         .slice(0, 12)
