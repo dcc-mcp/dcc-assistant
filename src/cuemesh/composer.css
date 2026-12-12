@@ -1,0 +1,63 @@
+/* Only the opt-in controls and explicit reading preferences extend the workspace skin. */
+.cm-workbench .cm-compact-new-chat { display: none; }
+.cm-workbench[data-compact="true"] .cm-compact-new-chat { display: inline-flex; }
+.cm-workbench .cm-reading-scale { position: relative; margin-inline-start: auto; }
+.cm-reading-scale:focus-within { outline: 2px solid var(--dc-focus); outline-offset: 2px; }
+.cm-reading-scale select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cm-conversation[data-reading-scale="90"] { --cm-reading-scale: .9; }
+.cm-conversation[data-reading-scale="110"] { --cm-reading-scale: 1.1; }
+.cm-conversation[data-reading-scale="125"] { --cm-reading-scale: 1.25; }
+.cm-conversation[data-reading-scale="150"] { --cm-reading-scale: 1.5; }
+.cm-workbench .cm-conversation[data-reading-scale]:not([data-reading-scale="100"])
+  :is(.av-agent-user-text, .dc-reply .av-agent-reply, .av-agent-composer textarea) {
+  font-size: calc(max(14px, var(--dh-size, 14px)) * var(--cm-reading-scale));
+  line-height: 1.6;
+}
+
+.cm-composer-add { display: flex; flex-wrap: wrap; align-items: center; }
+.cm-workbench .cm-composer-add .av-agent-mention-button {
+  padding: 0; min-width: var(--dh-target, 44px); min-height: var(--dh-target, 44px);
+}
+.cm-composer-add .cm-skill-trigger {
+  display: inline-flex; justify-content: center; align-items: center; width: auto; gap: 4px;
+}
+.cm-skill-label, .cm-handoff-send { font-size: 12px; }
+[data-composer-size="small"] .cm-file-shortcut,
+[data-composer-size="mini"] :is(.cm-file-shortcut, .cm-image-shortcut),
+[data-composer-size]:not([data-composer-size="large"]) :is(.cm-skill-label, .cm-skill-trigger > svg) { display: none; }
+.cm-workbench .cm-composer-add .av-agent-mention-button:is(:hover:not(:disabled), [aria-expanded="true"]),
+.cm-composer-add-menu button:is(:hover:not(:disabled), [aria-pressed="true"]) {
+  background: var(--dc-inset); color: var(--dc-text);
+}
+.av-agent-composer[data-composer-size] .av-agent-mention-menu {
+  bottom: var(--av-menu-bottom); max-height: min(20rem, var(--av-menu-height));
+  overflow: auto; overscroll-behavior: contain; background: var(--dc-panel);
+}
+.cm-composer-add-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
+  min-height: var(--dh-target, 44px); padding: 4px 8px; text-align: start; cursor: pointer;
+}
+.cm-composer-add-menu button svg { flex: none; }
+.cm-composer-add-menu button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cm-composer-add-menu p { padding: 4px 8px; }
+.cm-composer-add-menu :is(p, small), .av-agent-mention-heading small, .cm-handoff-info {
+  display: block; color: var(--dc-muted); font-size: 12px; overflow-wrap: anywhere;
+}
+.cm-workbench .av-agent-mention-option[title] :is(span, small),
+.cm-workbench .cm-handoff-chip > span { white-space: normal; overflow-wrap: anywhere; }
+.av-agent-context {
+  display: grid; gap: 4px; min-width: 0; max-height: min(12rem, max(44px, calc(var(--av-thread-height, 100vh) * .32)));
+  overflow: auto; overscroll-behavior: contain;
+}
+.av-agent-context:empty { display: none; }
+.cm-composer-chip > img { flex: none; width: 32px; height: 32px; object-fit: contain; }
+.cm-composer-chip > small { flex: none; }
+.cm-workbench .cm-handoff-chip > span:first-child { color: var(--dc-text); }
+.cm-composer-error { color: var(--dc-danger); font-size: 12px; overflow-wrap: anywhere; }
+.cm-handoff-info summary { cursor: pointer; }
+
+/* Match the existing narrow layout on embedded Chromium without container units. */
+@supports not (height: 1dvh) {
+  .av-agent-composer[data-composer-size] textarea { max-height: min(10rem, calc(var(--av-thread-height) * .28)); }
+  .av-agent-composer[data-composer-size]:not([data-composer-size="large"]) .dc-host-newline { display: none; }
+}

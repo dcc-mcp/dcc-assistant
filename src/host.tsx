@@ -1,7 +1,11 @@
+import './embedded-web-compat.js';
 import { createRoot } from 'react-dom/client';
 import { Assistant } from './Assistant.js';
 import { assistantMounts } from './mount.js';
-export type { HostIntent, HostMountOptions, HostTransport } from './native-client.js';
+export type { HostIntent, HostMountOptions, HostTransport, HostTransport as AssistantHostTransport } from './native-client.js';
+export type AssistantSurface = import('./native-client.js').HostMountOptions['surface'];
+export type { ComposerCapabilities, ComposerSkill, TurnAttachment, TurnContext } from './composer.js';
+export type { HandoffInstance, HandoffTarget, IncomingHandoff, HandoffReceipt } from './handoff.js';
 export { hostTheme, hostPolicy, hostSubmitMode, nativeHostStyle, hostFields, hostComposerKey } from './conversation/HostTheme.js';
 export type { HostAppearance, HostColor, HostField, HostKey, HostPolicy, HostSpecialty, HostTheme } from './conversation/HostTheme.js';
 export type { PublishedImage } from './conversation/images.js';

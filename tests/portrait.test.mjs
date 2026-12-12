@@ -8,6 +8,8 @@ import { setImmediate as nextTick } from 'node:timers/promises';
 import { assistantMounts } from '../.test-build/mount.js';
 import { hostPolicy } from '../.test-build/conversation/HostTheme.js';
 import { catalog, desktop } from './host-ids.mjs';
+import { current, here, session as other, unreal, view as composerView } from './handoff-fixture.mjs';
+import { readingScales } from '../.test-build/reading-scale.js';
 import { publicDetails } from '../.test-build/presentation.js';
 
 // Exercise real CSS and asset imports with the offline SSR build, without a browser or server.
@@ -163,6 +165,30 @@ test('only an authenticated host snapshot applies the embedded workspace and com
     assert.doesNotMatch(html,/data-dcc-host=|--dcc-host-/);
     assert.match(html, /dcc-buddy-lockup/);
   }
+});
+
+test('the native composer keeps host appearance, focus, settings and explicit handoff selection', () => {
+  const view = {...composerView, host: {id:'maya', theme:'light'}};
+  const draw = snapshot => render(snapshot, {instanceId:here.instanceId, returnHostFocus:async()=>{}});
+  const initial = draw({...view, sessions:[current]});
+  for (const marker of ['data-dcc-host="maya"', 'data-dcc-theme="light"', 'aria-label="返回 Maya"',
+    'aria-label="引用会话或交接"', '@ 引用或交接', '最近交接已投递给 Unreal', 'aria-label="发送消息"',
+    '读取当前场景', 'data-reading-scale="100"', 'aria-label="对话字号"', 'data-motion-preference="system"']) {
+    assert.ok(initial.includes(marker), marker);
+  }
+  for (const scale of readingScales) assert.ok(initial.includes('>' + scale + '%</option>'));
+  assert.doesNotMatch(initial, /移除交接|aria-label="投递交接给|请对照灯光位置/);
+  const different = draw({...view, host:{id:'houdini'}});
+  assert.match(different, /Ctrl \/ ⌘ \+ Enter/);
+  assert.doesNotMatch(different, /读取当前场景/);
+  for (const state of [{...view,connected:false}, {...view,sessionId:undefined},
+    {...view,instanceId:unreal.instanceId}, {...view,sessionId:other.id,composer:undefined}]) {
+    assert.doesNotMatch(draw(state), /投递给|选择交接|引用会话或交接|移除交接|type="file"/);
+  }
+  const running = draw({...view, pending:live, canSend:false, canCancel:true});
+  assert.match(running, /aria-label="停止"/);
+  assert.match(running, /aria-label="添加附件、引用或 Skill"[^>]*disabled/);
+  assert.match(running, /data-state="mcp"/);
 });
 
 test('native readouts are bounded, session scoped and preserve disclosure beside real controls', () => {

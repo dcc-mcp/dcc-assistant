@@ -27,10 +27,13 @@ const moduleFile = ts.createSourceFile('host.js', strFromU8(content['host.js']),
 const exports = new Set(moduleFile.statements.flatMap(statement =>
   ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)
     ? statement.exportClause.elements.map(item => item.name.text) : []));
-for (const entry of ['mountAssistant','mountHostAssistant','hostTheme','hostPolicy','hostSubmitMode','hostComposerKey']) {
+for (const entry of ['mountAssistant','mountHostAssistant','hostTheme','hostPolicy','hostSubmitMode','hostComposerKey',
+  'nativeHostStyle','hostFields','buildStrictRoutingDirectives']) {
   assert.ok(exports.has(entry), 'Missing packaged host entry: ' + entry);
 }
 const html=strFromU8(content['index.html']);
+assert.match(html, /img-src 'self' data: blob:;/, 'Published and local previews require constrained image sources');
+assert.match(html, /connect-src 'none';/, 'The web document must not open its own transport');
 for (const [,asset] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {assert.ok(asset.startsWith('./'),'Asset is not relative: '+asset);assert.ok(content[asset.slice(2)],'Missing asset: '+asset);}
 // Both host.js and the static entry use the same stylesheet and local, versioned artwork.
 const styles = [...html.matchAll(/href="\.\/(assets\/[\w.-]+\.css)"/g)];
@@ -61,6 +64,9 @@ for (const line of pins) {
   assert.ok(scripts.some(js => js.includes('"' + asset.slice('assets/'.length) + '"')), 'Unreferenced image: ' + asset);
 }
 const css = strFromU8(content[styles[0][1]]);
+for (const selector of ['.cm-composer-add-menu', '.cm-handoff-chip', '.cm-reading-scale']) {
+  assert.ok(css.includes(selector), 'Missing shared composer control: ' + selector);
+}
 const baseComposer = css.indexOf('.cm-workbench .av-agent-thread .av-agent-composer{');
 const hostComposer = css.indexOf('[data-dcc-host] .av-agent-thread .av-agent-composer{');
 assert.ok(baseComposer >= 0 && hostComposer > baseComposer, 'Load the scoped host composer after the base skin');

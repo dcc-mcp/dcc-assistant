@@ -4,11 +4,35 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MODE_KEY } from '../.test-build/presentation.js';
 import { DCC_BUDDY_MODE_KEY, restoreMode, saveMode, useConversationMode } from '../.test-build/conversation-mode.js';
+import { parseReadingScale, readingScales, useReadingScale } from '../.test-build/reading-scale.js';
 
 function storage(entries) {
   const data = new Map(entries);
   return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
 }
+
+test('reading scale is host-local, uses reviewed steps and restores a legacy setting read-only', () => {
+  for (const scale of readingScales) assert.equal(parseReadingScale(String(scale)), scale);
+  for (const value of [null, '', '0', '250', '1.25', '150%']) assert.equal(parseReadingScale(value), 100);
+  const current = 'dcc-buddy:reading-scale:v1:maya';
+  const store = storage([['dcc-assistant:reading-scale:v1:maya', '125']]);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const Scale = ({surface}) => h('span', null, useReadingScale(surface)[0]);
+  const draw = surface => renderToStaticMarkup(h(Scale, {surface}));
+  try {
+    Object.defineProperty(globalThis, 'window', {configurable:true, value:{localStorage:store}});
+    assert.equal(draw('maya'), '<span>125</span>');
+    assert.equal(store.getItem(current), null);
+    assert.equal(draw('unreal'), '<span>100</span>');
+    store.setItem(current, '110');
+    assert.equal(draw('maya'), '<span>110</span>');
+    store.getItem = () => { throw Error('Unavailable'); };
+    assert.equal(draw('maya'), '<span>100</span>');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else delete globalThis.window;
+  }
+});
 
 test('restored mode uses the real hook and migrates a valid legacy preference without deleting it', () => {
   const store = storage([[MODE_KEY, 'coding']]);

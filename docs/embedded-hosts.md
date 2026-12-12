@@ -39,6 +39,25 @@ The values above are illustrative. Publish a replacement snapshot on native them
 
 `hostTheme(id)` returns `{id, style, density, surface, input}`. It matches complete IDs, product names and declared aliases, ignoring case and separators. A version suffix or executable extension is accepted. Examples include `Maya 2026`, `3ds Max`, `UE5`, `PS`, `DaVinci Resolve` and `substance-painter`. The Roblox IDs share one Studio profile. Epic Games Launcher and Unreal Engine use separate profiles. Do not send a process path or infer the embedding product from a conversation.
 
+## Scoped composer
+
+Publish [`composer`](../src/composer.ts) on the current instance, agent and session snapshot to enable the shared controls. Leave it out for a text-only binding. A pending run keeps its Stop action. The host checks all permissions again at dispatch.
+
+- `skills` supplies the choices for **$**. A turn accepts one Skill. A matching scene Skill can offer an explicit starter on an empty conversation. Selecting a Skill grants no permissions.
+- **@** and the **+** menu use the same choices. Up to eight other visible sessions of this agent can be referenced. Names and session IDs are for disambiguation. Each picker group uses a separate ID namespace.
+- `attachmentBytes` and `imageBytes` are per-file limits. Zero disables that type. File selection, drop and clipboard file paste share a queue of eight attachments, including at most one PNG, JPEG or WebP. Ordinary text paste stays in the editor. The page sends the first 3,000 Unicode code points of each valid UTF-8 text file or raw base64 image bytes. Preview URLs are local and revoked on removal. Keep `img-src 'self' data: blob:` in host documents for published previews and local thumbnails.
+- **Aa** changes reading size from 90% to 150% without changing the native DPI conversion. The preference uses `dcc-buddy:reading-scale:v1:<surface>` and can restore the older `dcc-assistant:reading-scale:v1:<surface>` value.
+
+Plain sends keep the original `{type:'send', sessionId, text}` shape. Contextual sends add an optional fourth argument to `AssistantClient.send`, mapped to `send.context` by the native transport. The context contains only `referenceSessionIds`, `skillIds`, `attachments` and at most one of the [handoff handles](../src/handoff.ts) below. The composer limits a regular message to 16 KiB of UTF-8.
+
+| Host advertisement | User action | Wire field and constraints |
+| --- | --- | --- |
+| `targets` (up to seven peers) | Choose a specific instance and submit the note | `handoffTargetId` is the broker's target handle. The note is limited to 2,048 UTF-8 bytes. No history, Skill, file or image can accompany it. |
+| `handoffs` (up to sixteen received records) | Select a read-only summary and ask the local agent | `handoffId` is the received record handle. A local Skill and text files are allowed. Session references and images are excluded. |
+| `lastHandoff` | Review the broker's latest receipt | Display only. The previous receipt cannot acknowledge a new submission. |
+
+Both directions require the full registered instance UUID. The UI checks the peer UUID, DCC type and PID, and verifies the incoming target and record digest. It discards legacy note text. The broker resolves the opaque handle and enforces expiry and ownership. An incoming record never starts a run by itself. A changed or withdrawn selection blocks submission until the user clears or replaces it. No selection changes the mounted host.
+
 ## Desktop integration
 
 The shared [theme functions](../src/conversation/HostTheme.ts) have no runtime imports. Import [host.css](../src/conversation/host.css) after the normal conversation stylesheet in the host wrapper. Both files are picked up by the existing local conversation sync. The static Assistant ZIP already bundles the CSS.
@@ -71,6 +90,8 @@ Native color names are `canvas`, `panel`, `inset`, `text`, `muted`, `line`, `acc
 - The controlled Personal Workbench uses its explicit `currentSurface` prop first, otherwise `host.id`. An appearance for a different host is ignored. It never parses transcript sources for theming. Its composer remains host-owned. Apply the same pure key helper there when the native editor allows it.
 
 ## Provenance and verification
+
+The integration reference is commit `73429b9cdfff7d90fe6f62c9f792bf4c0c8d7d01`, archive `dcc-assistant-web-0.1.1.zip`, SHA-256 `1bf9693a9fd971499b52313561ef4fd1358c7122b7d63d7e6197fe7e024b7a2f`. Keep that artifact and pin separate. Version `0.1.2` builds the new candidate with the current Studio assets and targets Chromium 90. Before adoption, check the new archive and per-file digests and the [native package limits](host-integration-audit.md). Offline verification uses the locked install, TypeScript, Node tests, the production build and archive checks. Native input, clipboard and rendering still need host acceptance.
 
 See [the source and design register](host-sources.md) for the 62 profiles, native API references, precise scope of sampled colors and fallback decisions. The adapter catalog has 50 IDs for 49 products. The additional 13 come from the Desktop application inventory. Catalog coverage does not establish installation, a live connection, or verified behavior on a particular version.
 

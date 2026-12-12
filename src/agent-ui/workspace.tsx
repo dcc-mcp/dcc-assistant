@@ -106,17 +106,17 @@ export function AgentWorkspace({
       <SeparatorOverlay className="av-agent-resize-guide" />
       {hasHistory && <Panel key="history" id={`${id}-history`} className="av-agent-history"
         data-pane="history" data-active={panel === "history"} defaultSize={`${historyPercent}%`}
-        minSize={160} maxSize="40%" style={{ overflow: "hidden" }}>{history}</Panel>}
+        minSize={compact ? 0 : 160} maxSize={compact ? "100%" : "40%"} style={{ overflow: "hidden" }}>{history}</Panel>}
       {hasHistory && <Separator key="history-separator" className="av-agent-separator"
         aria-label={resizeLabels?.history ?? "Resize history pane"} />}
       <Panel key="conversation" id={`${id}-conversation`} className="av-agent-conversation"
         data-pane="conversation" data-active={panel === "conversation"}
-        minSize={compact && preset === "dcc" ? 0 : 320} style={{ overflow: "hidden" }}>{children}</Panel>
+        minSize={compact ? 0 : 320} style={{ overflow: "hidden" }}>{children}</Panel>
       {hasPreview && <Separator key="preview-separator" className="av-agent-separator"
         aria-label={resizeLabels?.preview ?? "Resize preview pane"} />}
       {hasPreview && <Panel key="preview" id={`${id}-preview`} className="av-agent-preview"
         data-pane="preview" data-active={panel === "preview"} defaultSize={`${previewPercent}%`}
-        minSize={200} maxSize="45%" style={{ overflow: "hidden" }}>{preview}</Panel>}
+        minSize={compact ? 0 : 200} maxSize={compact ? "100%" : "45%"} style={{ overflow: "hidden" }}>{preview}</Panel>}
     </Group>
   </div>;
 }

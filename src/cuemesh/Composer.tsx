@@ -1,0 +1,375 @@
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
+import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
+import {
+  acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
+  maxAttachments, maxReferences, maxTextPreview, prepareTurn, selectionError, textAccept,
+  type ComposerSource, type TurnContext,
+} from '../composer.js';
+import {
+  expiredHandoff, findHandoff, handoffConflict, handoffIds, incomingScope, sameHandoff, targetScope,
+  type HandoffChoice, type HandoffReceipt,
+} from '../handoff.js';
+import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
+import { composingKey } from '../agent-ui/composer-targets.js';
+
+export function useComposerContext(source: ComposerSource | undefined) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [references, setReferences] = useState<string[]>([]);
+  const [skill, setSkill] = useState<string>();
+  const [choice, setChoice] = useState<HandoffChoice>();
+  const [expired, setExpired] = useState(false);
+  const [delivery, setDelivery] = useState<{label: string; previousId?: string}>();
+  const receiptId = source?.capabilities.lastHandoff?.id;
+  useEffect(() => {
+    if (delivery && receiptId && receiptId !== delivery.previousId) setDelivery(undefined);
+  }, [delivery, receiptId]);
+  const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const current = useRef(source);
+  const submitting = useRef(false);
+  const revoked = useRef(false);
+  useLayoutEffect(() => {
+    current.current = source;
+    // Once withdrawn, a selection must be explicitly replaced or removed.
+    if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, handoffIds(choice)))) {
+      revoked.current = true;
+      setExpired(true);
+    }
+    return () => { current.current = undefined; };
+  }, [source, choice]);
+
+  function add(incoming: FileList | File[]) {
+    if (!source || sending || !incoming.length) return;
+    const conflict = choice && handoffConflict(choice.kind, 0, 0, incoming.length, Array.from(incoming).some(isReferenceImage));
+    if (conflict) {
+      setError(conflict);
+      return;
+    }
+    const result = acceptFiles(incoming, files, source.capabilities);
+    setFiles(result.files);
+    setError(result.error);
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = clipboardFiles(event.clipboardData);
+    if (!pasted.length) return;
+    event.preventDefault();
+    add(pasted);
+  }
+
+  function onDrop(event: DragEvent<HTMLFormElement>) {
+    add(event.dataTransfer.files);
+  }
+
+  function removeHandoff() {
+    revoked.current = false;
+    setChoice(undefined);
+    setExpired(false);
+    setError(undefined);
+  }
+
+  function selectMention(option?: MentionOption) {
+    if (sending) return;
+    if (!option || option.blocked) {
+      // A keyboard action can race a new snapshot after its @ text was removed.
+      setExpired(true);
+      return;
+    }
+    setError(undefined);
+    const next = option.choice;
+    if (next.kind === 'reference') {
+      setReferences(ids => option.selected ? ids.filter(id => id !== next.id)
+        : ids.length >= maxReferences || ids.includes(next.id) ? ids : [...ids, next.id]);
+    } else if (option.selected) removeHandoff();
+    else {
+      revoked.current = false;
+      setChoice(next);
+      setExpired(false);
+    }
+  }
+
+  function selectSkill(id: string) {
+    if (!sending && choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) setSkill(id);
+  }
+
+  const selection = {files, references, skill, ...handoffIds(choice)};
+  const issue = expired ? expiredHandoff : selectionError(source, selection);
+
+  async function send(text: string, submit: (text: string, ctx?: TurnContext) => Promise<void>, requestedSkill = skill) {
+    if (submitting.current) throw new ComposerInputError('正在发送，请稍候。');
+    submitting.current = true;
+    setError(undefined);
+    setSending(true);
+    try {
+      if (issue) throw new ComposerInputError(issue);
+      const context = await prepareTurn(text, {...selection, skill: requestedSkill}, () => revoked.current ? undefined : current.current, choice);
+      await submit(text, context);
+      if (choice?.kind === 'target') {
+        setDelivery({label: choiceLabel(choice), previousId: receiptId});
+      }
+      removeHandoff();
+      setFiles([]);
+      setReferences([]);
+      setSkill(undefined);
+    } catch (cause) {
+      setError(cause instanceof ComposerInputError ? cause.message : choice?.kind === 'target'
+        ? '未确认投递。请核对目标和最近的交接回执后重试。' : '未能发送。请检查会话连接后重试。');
+      throw cause;
+    } finally {
+      submitting.current = false;
+      setSending(false);
+    }
+  }
+
+  return {
+    add, onPaste, onDrop, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
+    choice, expired, delivery, removeHandoff,
+    removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
+    removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },
+    removeSkill: () => { setSkill(undefined); setError(undefined); },
+  };
+}
+
+type Draft = ReturnType<typeof useComposerContext>;
+
+function Thumbnail({file}: {file: File}) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+  return url ? <img src={url} alt="" /> : null;
+}
+
+type ComposerProps = {source?: ComposerSource; draft: Draft; disabled: boolean};
+
+export function HandoffResult({receipt, delivery}: {receipt?: HandoffReceipt; delivery?: Draft['delivery']}) {
+  if (delivery && (!receipt || receipt.id === delivery.previousId)) {
+    return <p className="cm-handoff-info" role="status">目标为 {delivery.label}，等待交接回执。</p>;
+  }
+  if (!receipt) return null;
+  return <details className="cm-handoff-info">
+    <summary><span role="status">最近交接已投递给 {receipt.label}</span></summary>
+    <div>{receipt.detail}</div>
+    <div>对方可按权限主动引用只读摘要和本轮说明，投递不会自动运行工具。</div>
+  </details>;
+}
+
+export function ComposerSelections({source, draft, disabled}: ComposerProps) {
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (draft.error) alert.current?.scrollIntoView({block: 'nearest'});
+  }, [draft.error]);
+  const choice = draft.choice;
+  return <>
+    {(draft.files.length > 0 || draft.references.length > 0 || choice || draft.expired) &&
+      <div className="av-agent-skill-selections cm-composer-selections" aria-label="本轮附件与引用">
+        {(choice || draft.expired) && <span className="av-agent-mention-chip cm-composer-chip cm-handoff-chip">
+          <span title={choice && (choice.kind === 'target' ? choice.item.instanceId : choice.item.source.instanceId)}>
+            {choice ? (choice.kind === 'target' ? '发给 ' : '引用交接摘要 · ') + choiceLabel(choice) : '交接已失效'}
+          </span>
+          <button type="button" aria-label="移除交接" disabled={disabled} onClick={draft.removeHandoff}><X size={13} /></button>
+        </span>}
+        {draft.files.map((file, index) =>
+          <span className="av-agent-mention-chip cm-composer-chip" key={index}>
+            {isReferenceImage(file) && <Thumbnail file={file} />}
+            <span title={file.name}>{file.name}</span>
+            <small>{fileSizeLabel(file.size)}</small>
+            <button type="button" aria-label={`移除 ${file.name}`} disabled={disabled} onClick={() => draft.removeFile(index)}><X size={13} /></button>
+          </span>)}
+        {draft.references.map(id => {
+          const label = source?.references.find(item => item.id === id)?.title || id;
+          return <span className="av-agent-mention-chip cm-composer-chip" key={id}>
+            <span title={label}>@ {label}</span>
+            <button type="button" aria-label={`移除引用 ${label}`} disabled={disabled} onClick={() => draft.removeReference(id)}><X size={13} /></button>
+          </span>;
+        })}
+      </div>}
+    {draft.error && <p className="cm-composer-error" ref={alert} role="alert">{draft.error}</p>}
+    {choice && !draft.expired && <div className="cm-handoff-info" role="status">
+      {choice.kind === 'handoff' && choice.item.detail && <div>{choice.item.detail}</div>}
+      {choice.kind === 'target' ? targetScope : incomingScope}
+    </div>}
+    <HandoffResult receipt={source?.capabilities.lastHandoff} delivery={draft.delivery} />
+  </>;
+}
+
+type Menu = 'add' | 'references' | 'skills';
+
+type MenuProps = ComposerProps & {source: ComposerSource};
+
+export function ComposerPicker({menu, source, draft, disabled, finish}: MenuProps & {
+  menu: 'references' | 'skills'; finish: () => void;
+}) {
+  if (menu === 'references') {
+    const options = mentionOptions(source, draft);
+    return <>
+      {source.references.length > 0 && <p>引用会话 · 最近两条消息 · 已选 {draft.references.length}/{maxReferences}</p>}
+      {options.map((item, index) => <Fragment key={item.id}>
+        {item.groupHint && options[index - 1]?.group !== item.group &&
+          <p><strong>{item.group}</strong><small>{item.blocked || item.groupHint}</small></p>}
+        <button type="button" aria-pressed={item.selected} disabled={disabled || !!item.blocked}
+          className={item.groupHint ? 'cm-handoff-option' : undefined}
+          title={item.blocked ?? item.title}
+          onClick={() => { draft.selectMention(item); finish(); }}>
+          <span title={item.blocked ?? item.title ?? item.label}>{item.label}
+            {item.detail && <small>{item.detail}</small>}
+          </span>
+          {item.selected && <Check size={14} />}
+        </button>
+      </Fragment>)}
+    </>;
+  }
+
+  return <>
+    <p>本轮可选一个 Skill，不会授予工具权限。</p>
+    {source.capabilities.skills.map(item => {
+      const selected = draft.skill === item.id;
+      return <button type="button" key={item.id} aria-pressed={selected}
+        disabled={disabled || draft.choice?.kind === 'target'} onClick={() => {
+          if (selected) draft.removeSkill();
+          else draft.selectSkill(item.id);
+          finish();
+        }}>
+        <span title={item.label}>{item.label}{item.detail && <small>{item.detail}</small>}</span>
+        {selected && <Check size={14} />}
+      </button>;
+    })}
+  </>;
+}
+
+export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
+  const files = useRef<HTMLInputElement>(null);
+  const images = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const triggers = unstable_useTriggerPopoverRootContext();
+  const menuId = useId();
+  const [menu, setMenu] = useState<Menu>();
+  const {attachmentBytes, imageBytes, skills} = source.capabilities;
+  const full = draft.files.length >= maxAttachments;
+  const outgoing = draft.choice?.kind === 'target';
+  const exchanges = hasExchanges(source);
+  const referenceLabel = exchanges ? '引用会话或交接' : '引用会话';
+  const fileDisabled = disabled || full || !attachmentBytes || outgoing;
+  const imageDisabled = disabled || full || !imageBytes || !!draft.choice || draft.files.some(isReferenceImage);
+  const referenceDisabled = disabled || (!source.references.length && !exchanges);
+  const skillDisabled = disabled || !skills.length || outgoing;
+  const imageHint = draft.choice ? '交接不能搭配参考图' : !imageBytes ? '宿主不支持参考图' : full ? '附件已满'
+    : draft.files.some(isReferenceImage) ? '每轮仅一张，请先移除已有参考图'
+    : `PNG、JPEG 或 WebP · 最大 ${fileSizeLabel(imageBytes)} · Ctrl+V`;
+  const fileHint = outgoing ? '投递交接不能搭配文件' : !attachmentBytes ? '宿主不支持文件附件' : full ? '附件已满'
+    : `UTF-8 · 最大 ${fileSizeLabel(attachmentBytes)} · 最多取 ${maxTextPreview} 个字符`;
+  const skillLabel = skills.find(item => item.id === draft.skill)?.label;
+
+  useLayoutEffect(() => {
+    if (disabled) setMenu(undefined);
+    else if (menu) popup.current?.focus({preventScroll: true});
+  }, [menu, disabled]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setMenu(undefined);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [menu]);
+
+  function toggle(next: Menu, button: HTMLButtonElement) {
+    for (const {resource} of triggers.getTriggers().values()) {
+      resource.close();
+    }
+    opener.current = button;
+    setMenu(menu === next ? undefined : next);
+  }
+
+  function finish() {
+    setMenu(undefined);
+    root.current?.closest('form')?.querySelector('textarea')?.focus({preventScroll: true});
+  }
+
+  function pick(input: HTMLInputElement | null) {
+    setMenu(undefined);
+    input?.click();
+  }
+
+  function trigger(name: Menu) {
+    return {
+      'aria-expanded': menu === name,
+      'aria-controls': menu === name ? menuId : undefined,
+      onClick: (event: React.MouseEvent<HTMLButtonElement>) => toggle(name, event.currentTarget),
+    };
+  }
+
+  return <div className="cm-composer-add" ref={root} onKeyDown={event => {
+    if (composingKey(event.nativeEvent)) return;
+    if (menu && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(undefined);
+      opener.current?.focus({preventScroll: true});
+    }
+  }}>
+    <button type="button" className="av-agent-mention-button" aria-label="添加附件、引用或 Skill" title="添加到本轮"
+      disabled={disabled} {...trigger('add')}><Plus size={17} /></button>
+    <button type="button" className="av-agent-mention-button" aria-label={referenceLabel}
+      title={exchanges || source.references.length ? referenceLabel + ' (@)' : '没有其他可引用的会话'}
+      disabled={referenceDisabled} {...trigger('references')}>@</button>
+    <button type="button" className="av-agent-mention-button cm-skill-trigger" aria-label="选择本轮 Skill"
+      title={outgoing ? '投递交接不能搭配 Skill' : skillLabel || (skills.length ? '选择本轮 Skill ($)' : '宿主未提供 Skill')}
+      disabled={skillDisabled} {...trigger('skills')}>
+      <span>$</span><span className="cm-skill-label">Skills</span>
+      <ChevronDown size={12} />
+    </button>
+    <button type="button" className="av-agent-mention-button cm-file-shortcut" aria-label="选择文件"
+      title={fileHint} disabled={fileDisabled} onClick={() => pick(files.current)}><FilePlus2 size={16} /></button>
+    <button type="button" className="av-agent-mention-button cm-image-shortcut" aria-label="选择参考图"
+      title={imageHint} disabled={imageDisabled} onClick={() => pick(images.current)}><ImagePlus size={16} /></button>
+    <input type="file" aria-label="添加本地文件" ref={files} hidden multiple accept={textAccept} disabled={fileDisabled} onChange={event => {
+      if (event.currentTarget.files) draft.add(event.currentTarget.files);
+      event.currentTarget.value = '';
+      finish();
+    }} />
+    <input type="file" aria-label="添加参考图" ref={images} hidden accept={imageAccept} disabled={imageDisabled} onChange={event => {
+      if (event.currentTarget.files) draft.add(event.currentTarget.files);
+      event.currentTarget.value = '';
+      finish();
+    }} />
+    {menu && <div className="av-agent-mention-menu cm-composer-add-menu" id={menuId} key={menu} tabIndex={-1} ref={popup}
+      onKeyDown={event => {
+        if (composingKey(event.nativeEvent)) return;
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+        if (!choices.length) return;
+        const index = choices.indexOf(event.target as HTMLButtonElement);
+        const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1;
+        choices[next % choices.length]?.focus();
+      }}
+      role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
+      {menu === 'add' && <>
+        <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
+          <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
+        </button>
+        <button type="button" disabled={imageDisabled} onClick={() => pick(images.current)}>
+          <ImagePlus size={15} /><span>上传参考图<small>{imageHint}</small></span>
+        </button>
+        <button type="button" disabled={referenceDisabled} onClick={() => setMenu('references')}>
+          @ <span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}</span>
+        </button>
+        <button type="button" disabled={skillDisabled} onClick={() => setMenu('skills')}>
+          $ <span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}</span>
+        </button>
+      </>}
+      {menu !== 'add' && <ComposerPicker menu={menu} source={source} draft={draft} disabled={disabled} finish={finish} />}
+    </div>}
+  </div>;
+}
