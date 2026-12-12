@@ -68,9 +68,11 @@ export interface PersonalWorkbenchThreadProps {
 
 type TurnProps = Pick<PersonalWorkbenchThreadProps, 'onCopy'|'onQuote'|'onReport'> & {
   liveState?: PersonaState;
+  sessionId?: string;
+  attempt?: number;
   turn: PersonalTurn; showTimestamp: boolean; chatSkin: ChatSkinId; currentSurface: string; reasoningDisplayMode: ReasoningDisplayMode;
 };
-const TurnItem = memo(function TurnItem({turn, liveState, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
+const TurnItem = memo(function TurnItem({turn, liveState, sessionId, attempt, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
   const [copiedKind, setCopiedKind] = useState<'reply'|'user'|'failed'|null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -177,6 +179,9 @@ const TurnItem = memo(function TurnItem({turn, liveState, showTimestamp, chatSki
       {/* 2. Assistant Turn — Minimalist Default-Collapsed Activity Trace + Skin-Aware Surface */}
       <div className="space-y-1.5">
         <ActivityTraceDisclosure
+          sessionId={sessionId}
+          runKey={turn.runKey ?? turn.id}
+          attempt={attempt}
           thoughtText={turn.thoughtText ?? ''}
           thoughtDurationSec={turn.thoughtDurationSec ?? ''}
           steps={turn.steps ?? []}
@@ -323,7 +328,10 @@ export function PersonalWorkbenchThread({turns, host, currentSurface = host?.id 
             {turns.map((turn, idx) => {
               const prevTs = idx > 0 ? turns[idx - 1]?.timestamp : '';
               const showTimestamp = idx === 0 || (Boolean(turn.timestamp) && turn.timestamp !== prevTs);
+              const pending = idx === turns.length - 1 && turn.runKey === identity?.pending?.key
+                ? identity?.pending : undefined;
               return <TurnItem key={turn.id} turn={turn} showTimestamp={showTimestamp} chatSkin={chatSkin}
+                sessionId={identity?.sessionId} attempt={turn.attempt ?? pending?.attempt}
                 liveState={idx === turns.length - 1 && turn.streaming ? liveState : undefined}
                 currentSurface={currentSurface} reasoningDisplayMode={reasoningDisplayMode}
                 onCopy={onCopy} onQuote={onQuote} onReport={onReport} />;

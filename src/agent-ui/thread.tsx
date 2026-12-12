@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useId, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   AssistantRuntimeProvider, ComposerPrimitive,
   MessageNotSentError, MessagePrimitive, ThreadPrimitive, useAuiState, useExternalStoreRuntime,
@@ -170,14 +170,25 @@ function ThreadSend({ id, label, enabled }: { id?: string; label: string; enable
   </ComposerPrimitive.Send>;
 }
 
-export function AgentThread({
-  mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
-  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
-}: AgentThreadProps) {
-  const text = { ...english, ...labels };
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const pendingId = useId();
-  const content = useMemo<ThreadMessageLike[]>(() => {
+// assistant-ui keys message subtrees by ID. Rotate only local IDs, without
+// publishing session or run identifiers into the message store or markup.
+function usePendingId(sessionId: string | undefined, pending: AgentPendingTurn | undefined) {
+  const prefix = useId();
+  const key = pending?.key;
+  const attempt = pending?.attempt;
+  const [previous, setPrevious] = useState({sessionId, key, attempt, generation: 0});
+  let generation = previous.generation;
+  if (previous.sessionId !== sessionId || previous.key !== key || !Object.is(previous.attempt, attempt)) {
+    generation++;
+    setPrevious({sessionId, key, attempt, generation});
+  }
+  return prefix + '-' + generation;
+}
+
+export function useThreadMessages({messages, pending, sessionId, runBusy = true}:
+  Pick<AgentThreadProps, 'messages' | 'pending' | 'sessionId' | 'runBusy'>) {
+  const pendingId = usePendingId(sessionId, pending);
+  return useMemo<ThreadMessageLike[]>(() => {
     // Explicit host IDs, never content equality, identify persisted portions of a pending turn.
     const seen = new Set<string>();
     let nextReply = 1;
@@ -216,7 +227,15 @@ export function AgentThread({
     }
     return items;
   }, [messages, pending, sessionId, pendingId, runBusy]);
+}
 
+export function AgentThread({
+  mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
+  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
+}: AgentThreadProps) {
+  const text = { ...english, ...labels };
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const content = useThreadMessages({messages, pending, sessionId, runBusy});
   const runtime = useExternalStoreRuntime({
     messages: content,
     convertMessage: identity,

@@ -50,6 +50,30 @@ test('activity summary reflects pending/completed state; steps-only omits notes 
   assert.doesNotMatch(paint([data],{reasoningDisplayMode:'steps_only'}),/Publishable note/);
 });
 
+test('expanded activity preserves the supplied time while hidden or paused and does not disclose run identity', () => {
+  const live = {...original,runKey:'PRIVATE_RUN',attempt:2,streaming:true,thoughtDurationSec:'119.8',
+    steps:[{id:'check',status:'running',text:'inspect Scene'}]};
+  const assistant = {sessionId:'PRIVATE_SESSION',agentDisplayName:'小X',pending:{key:live.runKey,attempt:2}};
+  const props = {assistant,reasoningDisplayMode:'expanded'};
+  const active = paint([live],props);
+  assert.match(active,/2m 0s/);
+  assert.match(active,/dc-activity-dots/);
+  assert.doesNotMatch(active,/PRIVATE_|1m 60s/);
+  const paused = paint([live],{...props,assistant:{...assistant,notice:'approval'}});
+  assert.match(paused,/2m 0s/);
+  assert.doesNotMatch(paused,/dc-activity-dots|personal-spin/);
+  const old=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try {
+    Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
+    const hidden = paint([live],props);
+    assert.match(hidden,/2m 0s/);
+    assert.doesNotMatch(hidden,/dc-activity-dots|personal-spin/);
+  } finally {
+    if(old) Object.defineProperty(globalThis,'document',old);
+    else delete globalThis.document;
+  }
+});
+
 test('empty and error displays never create an agent or conversation, and native controls have no capability by default', () => {
   const header=h(PersonalWorkbenchHeader,{agentDisplayName:'Demo'});
   const empty=paint([],{header,emptyState:'No history'});

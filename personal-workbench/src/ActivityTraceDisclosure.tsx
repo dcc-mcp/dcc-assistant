@@ -1,5 +1,6 @@
-import { ActivityDots, useVisibleActivity } from '../../src/conversation/ActivityDots.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityDots } from '../../src/conversation/ActivityDots.js';
+import { useActivityClock } from '../../src/conversation/useActivityClock.js';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ChevronRight,
@@ -126,6 +127,9 @@ function buildCollapsedHeadline({
  * - Users can switch `displayMode` in Settings (`minimal` | `steps_only` | `expanded`).
  */
 export function ActivityTraceDisclosure({
+  sessionId,
+  runKey,
+  attempt,
   thoughtText,
   thoughtDurationSec,
   steps,
@@ -134,6 +138,9 @@ export function ActivityTraceDisclosure({
   hasReplyText,
   displayMode = 'minimal',
 }: {
+  sessionId?: string;
+  runKey: string;
+  attempt?: number;
   thoughtText: string;
   thoughtDurationSec: string;
   steps: readonly ExecutionStep[];
@@ -144,24 +151,9 @@ export function ActivityTraceDisclosure({
 }) {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const [notesExpanded, setNotesExpanded] = useState(false);
-  const [liveSec, setLiveSec] = useState<number>(() =>
-    Math.max(0, Number.parseFloat(thoughtDurationSec || '0') || 0),
-  );
-  const startedWallMsRef = useRef<number>(performance.now());
-  const busy = useVisibleActivity(streaming);
-
-  useEffect(() => {
-    const parsed = Number.parseFloat(thoughtDurationSec || '0') || 0;
-    if (!busy) {
-      setLiveSec(parsed);
-      return;
-    }
-    startedWallMsRef.current = performance.now() - parsed * 1000;
-    const timer = window.setInterval(() => {
-      setLiveSec(Math.max(0, (performance.now() - startedWallMsRef.current) / 1000));
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [busy, thoughtDurationSec]);
+  const {busy, elapsedSec} = useActivityClock({
+    active: streaming, durationSec: thoughtDurationSec, sessionId, runKey, attempt,
+  });
 
   const thoughtSegments = useMemo(() => {
     if (!thoughtText.trim()) return [];
@@ -202,12 +194,12 @@ export function ActivityTraceDisclosure({
       ? userExpanded
       : displayMode === 'expanded' && hasExpandableBody;
 
-  const durationNum = busy ? liveSec : Number.parseFloat(thoughtDurationSec || '0') || 0;
+  const rounded = Math.round(elapsedSec);
   const formattedDuration =
-    durationNum >= 60
-      ? `${Math.floor(durationNum / 60)}m ${Math.round(durationNum % 60)}s`
-      : durationNum > 0.2
-        ? `${durationNum.toFixed(1)}s`
+    elapsedSec >= 60
+      ? `${Math.floor(rounded / 60)}m ${rounded % 60}s`
+      : elapsedSec > 0.2
+        ? `${elapsedSec.toFixed(1)}s`
         : '';
 
   const headline = buildCollapsedHeadline({
