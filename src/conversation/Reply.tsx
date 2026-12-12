@@ -28,7 +28,7 @@ export interface ReplyProps {
 export function ConversationReply({ text, running, waiting, copy, pictures, activity, showActivityDots = true }: ReplyProps) {
   const deferred = useDeferredValue(text);
   // A replacement or the final frame must never lag behind a previous partial.
-  const visible = running && text.startsWith(deferred) ? deferred : text;
+  const visible = running && deferred && text.startsWith(deferred) ? deferred : text;
   return <div className="dc-reply" data-streaming={running}>
     {activity}
     {visible && <div className="av-agent-reply dc-prose" aria-busy={running && showActivityDots}>

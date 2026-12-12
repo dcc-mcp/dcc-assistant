@@ -1,7 +1,7 @@
 {
   "name": "@dcc-mcp/dcc-assistant",
   "description": "DCC Buddy conversation surface for Desktop and embedded DCC panels.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "license": "MIT",
