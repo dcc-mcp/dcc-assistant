@@ -5,7 +5,9 @@ Repository-owned source is Copyright (c) 2026 Long Hao (Hal Long).
 This repository is part of the DCC-MCP organization, which publishes and
 maintains the dcc-mcp-desktop control plane.
 DCC Buddy and the DCC-MCP family artwork in src/brand come from the DCC-MCP
-Studio design system 0.2.0-rc.1. See TRADEMARKS.md for brand usage.
+Studio design system 0.2.0-rc.1. The personal assistant uses first-party
+generated portrait derivatives and the Studio work poses for Xiao L, Xiao X
+and Xiao C. See TRADEMARKS.md for brand usage.
 This project is distributed under the MIT License. See LICENSE. Third-party
 libraries, host applications, SDKs, runtimes, bundled binaries, models, sample
 assets, generated files, upstream packages, and other included material remain

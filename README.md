@@ -1,6 +1,6 @@
-# DCC Assistant
+# DCC Buddy
 
-The shared web conversation surface for DCC-MCP Desktop and embedded DCC panels. This is a staged extraction of the **production CueMesh chat UI**, not a launcher, model, runtime, or replacement for all Desktop screens. See [migration scope and provenance](MIGRATION.md).
+DCC Buddy provides a shared conversation surface for Desktop and embedded DCC panels. This is a staged extraction of the **production CueMesh chat UI**, not a launcher, model, runtime, or replacement for all Desktop screens. See [migration scope and provenance](MIGRATION.md).
 
 The static entry deliberately starts **disconnected**. No agent, session, assistant response, endpoint, or active DCC instance is invented. A normal browser can display the workspace and narrow-panel navigation; sending requires an explicitly bound host client.
 
@@ -8,7 +8,16 @@ The static entry deliberately starts **disconnected**. No agent, session, assist
 
 **简洁 / Simple** is the default. It shows the user’s own messages, the visible answer as it arrives, and a small indicator only while a run is pending. **编码 / Coding** adds provider-published summaries, tool names, commands/exit codes and diffs. It does not reveal private reasoning, raw arguments, tool output or authorization state. Change the display with **对话模式** in the toolbar; drafts, history, connection, stop and approvals belong to the same session in both modes.
 
-Only the presentation preference (`dcc-assistant:conversation-mode:v1`, `simple` or `coding`) is stored in the owning browser origin. Storage-denied hosts can still switch modes in memory. See the [control inventory, host contract and test boundaries](docs/conversation-display.md).
+The only stored preference is the conversation mode (`simple` or `coding`). DCC Buddy restores `dcc-buddy:conversation-mode:v1` first, migrates a valid `dcc-assistant:conversation-mode:v1` on mount, and keeps the original key readable by older hosts. Storage-denied hosts can still switch modes in memory. See the [control inventory, host contract and test boundaries](docs/conversation-display.md).
+
+## Personal assistant
+
+DCC Buddy shows 小L, 小X or 小C in the header, sidebar and empty conversation. A host-approved avatar takes priority. The [expression and asset contract](docs/shared-conversation.md#personal-assistant) describes identity selection, live tool activity, accessibility and offline packaging.
+The active session header loads [local motion atlases](docs/shared-conversation.md#active-portrait-motion) on demand. Static fallbacks preserve the final expression for success and failure.
+
+## Embedded editors
+
+Set the scoped snapshot's optional `host` to adapt DCC Buddy to the actual editor. Native appearance and input preferences take precedence. The native SDK uses `mountHostAssistant` and its existing four-intent transport. See the [offline integration audit](docs/host-integration-audit.md), [the embedded host contract](docs/embedded-hosts.md) and [the 62-product reference register](docs/host-sources.md).
 
 ## Build and verify
 
@@ -57,7 +66,7 @@ test "$(wc -l < "$name.sha256")" -eq 1
 test "$(cut -c67- "$name.sha256")" = "$name"
 sha256sum -c "$name.sha256"
 gh release create "$tag" "$name" "$name.sha256" -R "$repo" --verify-tag --draft \
-  --title "DCC Assistant $version" --notes "Validated UI artifact from $commit, workflow run $RUN_ID."
+  --title "DCC Buddy $version" --notes "Validated UI artifact from $commit, workflow run $RUN_ID."
 ```
 
 Run these commands from a trusted checkout in a clean workspace (the example creates `run.json` and `release-input/`; never commit them). Validate the draft digest and host compatibility before publishing the draft. If a tag or published release already exists unexpectedly, stop and investigate rather than overwriting assets. Consumers pin this asset and digest; **Desktop does not rebuild the UI**.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Circle, Moon, Sun } from 'lucide-react';
 import { AgentWorkspace, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
@@ -7,7 +7,14 @@ import { act, currentSession, offline, scoped, type AssistantClient, type Intent
 
 import { useConversationMode } from './conversation-mode.js';
 import { applyThemeInstant } from './viewport-input.js';
+import { HostFields } from './host-fields.js';
+import { composerBehavior, embeddedHost, HostHint, HostPanel } from './embedded-host.js';
 import { publicNotice } from './presentation.js';
+import { AssistantPersona } from './brand/AssistantPersona.js';
+import type { PersonaProps } from './conversation/Persona.js';
+import { motionFor, posterFor } from './brand/motion.js';
+import { assistantProfile, assistantRole, buddyDisplayName, personaState } from './brand/portrait.js';
+import { publishedPictures } from './conversation/images.js';
 
 function ThemeButton() {
   const [light, setLight] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
@@ -19,12 +26,21 @@ function ThemeButton() {
 }
 
 const noop = () => {};
-export function Assistant({client}: {client?: AssistantClient}) {
+export function Assistant({client, motionPreference}: {
+  client?: AssistantClient;
+  motionPreference?: PersonaProps['motionPreference'];
+}) {
   const watch = useCallback((fn: () => void) => client ? client.subscribe(fn) : noop, [client]);
   const read = useCallback(() => client ? scoped(client, client.getSnapshot()) : offline(), [client]);
   const view = useSyncExternalStore(watch, read, read);
   const session = currentSession(view);
+  const embedded = embeddedHost(view.host);
   const notice = session && publicNotice(view.notice);
+  const avatar = view.agent?.avatar;
+  const custom = useMemo(() => avatar && publishedPictures([avatar])[0], [avatar]);
+  const profile = assistantProfile(view.agent ?? {}, embedded?.policy);
+  const role = assistantRole(view.agent?.role, embedded?.policy);
+  const displayName = buddyDisplayName(view.agent?.name);
   const [mode, chooseMode] = useConversationMode();
   const [panel, setPanel] = useState<AgentWorkspacePanel>('conversation');
   const [busy, setBusy] = useState(false);
@@ -39,6 +55,19 @@ export function Assistant({client}: {client?: AssistantClient}) {
   }, [panel]);
   const [error, setError] = useState<{instance: string; session?: string} | null>(null);
   const visibleError = error && error.instance === view.instanceId && error.session === session?.id;
+  const pending = session ? view.pending : undefined;
+  const state = personaState({
+    pending, sessionId: session?.id,
+    notice: visibleError ? 'error' : notice?.kind,
+    outcome: session && view.outcome,
+  });
+  const portrait = (size: number, active = false) => custom
+    ? <img className="dc-assistant-portrait" src={custom.src} alt="" width={size} height={size} />
+    : <AssistantPersona key={JSON.stringify([view.instanceId, view.agent?.id, session?.id, profile])}
+        profile={profile} state={active ? state : 'idle'} size={size}
+        poster={active ? posterFor(profile, state) : undefined}
+        motionPreference={active ? motionPreference : 'off'}
+        motion={active ? pose => motionFor(profile, pose) : undefined} />;
   const run = async (intent: Intent) => {
     if (lock.current) throw new Error('正在处理');
     lock.current = true; setBusy(true); setError(null);
@@ -51,32 +80,38 @@ export function Assistant({client}: {client?: AssistantClient}) {
     catch (cause) { setError({instance: view.instanceId, session: session?.id}); throw cause; }
     finally { lock.current = false; setBusy(false); }
   };
-  return <AgentWorkspace className="cm-workbench" layout={{historyPercent: 17, previewPercent: 18}}
-    toolbar={<><span className="dc-family" role="img" aria-label="DCC-MCP" /><label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode}
-      onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label><ThemeButton /></>}
+  const enabled = !!session && view.canSend && !busy && !pending;
+  const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
+  return <AgentWorkspace className="cm-workbench" preset={embedded ? 'dcc' : 'desktop'}
+    surfaceProps={embedded?.root} layout={embedded?.layout ?? {historyPercent: 17, previewPercent: 18}}
+    toolbar={<>{!embedded && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}<label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode}
+      onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label>{!embedded && <ThemeButton />}</>}
     notices={(notice || visibleError) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
       {visibleError && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
     </div>}
     labels={{ history: '记录', conversation: '对话' }} resizeLabels={{ history: '调整会话侧栏宽度' }}
     selectedPanel={panel} onPanelChange={setPanel}
-    history={<WorkspaceSidebar mainAgent={view.agent} sessions={view.sessions} sessionId={session?.id}
+    history={<WorkspaceSidebar mainAgent={view.agent && {...view.agent, name: displayName}} avatar={portrait(56)} roleLabel={role.label} sessions={view.sessions} sessionId={session?.id}
       locked={!view.connected || busy || !!view.pending}
       onSession={id => void run({kind:'open',id}).catch(noop)}
       onNew={view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined} />}>
     <section className="cm-conversation" aria-label="主对话">
+      {embedded && <HostPanel host={embedded} onReturn={returnToHost} />}
       <header className="cm-chat-header">
-        <div className="cm-conversation-identity"><span className="dc-buddy" aria-hidden /><div className="cm-chat-heading">
-          <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{view.agent?.name || 'DCC Buddy'}</h2>
+        <div className="cm-conversation-identity" data-assistant-role={role.id} title={role.label}>{view.agent ? portrait(40, !!session) : <span className="dc-buddy" aria-hidden />}<div className="cm-chat-heading">
+          <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
           {session && <p className="cm-identity-detail">{session.title || session.id}</p>}
         </div></div>
         <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}</span>
       </header>
-      <CueMeshThread mode={mode} key={`${view.instanceId}:${session?.id ?? ''}`} messages={session ? view.messages : []} pending={session ? view.pending : undefined}
-        enabled={!!session && view.canSend && !busy && !view.pending} inputEnabled={!!session && view.canSend && !busy}
+      {embedded && session && <HostFields host={view.host} />}
+      <CueMeshThread mode={mode} key={`${view.instanceId}:${session?.id ?? ''}`} messages={session ? view.messages : []} pending={pending}
+        composerBehavior={embedded && composerBehavior(embedded, enabled, returnToHost)}
+        enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
         canCancel={!!session && view.canCancel && !busy} onSend={text => run({kind:'send', text})}
-        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={null}
-        emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={<span className="dc-buddy" />} />
+        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={embedded ? <HostHint host={embedded} /> : null}
+        emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={portrait(72)} />
     </section>
   </AgentWorkspace>;
 }

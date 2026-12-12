@@ -1,12 +1,12 @@
 import { MessageSquare, Pin, Plus, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { Agent, Session } from '../client.js';
 
 const timestamp = new Intl.DateTimeFormat('zh-CN', {month: 'short', day: 'numeric'});
 const formatDate = (value: string) => Number.isFinite(Date.parse(value)) ? timestamp.format(new Date(value)) : '';
 
-export default function WorkspaceSidebar({mainAgent, sessions, sessionId, locked, onSession, onNew}: {
-  mainAgent?: Agent; sessions: readonly Session[]; sessionId?: string; locked: boolean;
+export default function WorkspaceSidebar({mainAgent, avatar, roleLabel, sessions, sessionId, locked, onSession, onNew}: {
+  mainAgent?: Agent; avatar?: ReactNode; roleLabel?: string; sessions: readonly Session[]; sessionId?: string; locked: boolean;
   onSession: (id: string) => void; onNew?: () => void;
 }) {
   const [query, onSearch] = useState('');
@@ -31,9 +31,10 @@ export default function WorkspaceSidebar({mainAgent, sessions, sessionId, locked
     <div className="cm-sidebar-scroll">
       {mainAgent && <nav className="cm-primary-agent" aria-label="主 Agent">
         <div className="cm-main-agent" data-main-agent="true">
+          {avatar && <span className="cm-main-agent-avatar" aria-hidden>{avatar}</span>}
           <span className="cm-main-agent-copy">
             <strong title={mainAgent.name || mainAgent.id}>{mainAgent.name || mainAgent.id}</strong>
-            <small className="cm-main-agent-label"><Pin size={10} aria-hidden />主 Agent</small>
+            <small className="cm-main-agent-label"><Pin size={10} aria-hidden />{roleLabel ?? '主助手'}</small>
           </span>
         </div>
       </nav>}

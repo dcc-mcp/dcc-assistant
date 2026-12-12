@@ -31,7 +31,10 @@ export interface AgentPendingTurn {
   userMessageId?: string;
   assistantMessageId?: string;
   key: string;
+  attempt?: number;
   input: string;
+  /** Approved media attached to the prompt, separate from the assistant's output images. */
+  inputImages?: readonly PublishedImage[];
   text: string;
   source?: string;
   createdAt?: Date;
@@ -69,7 +72,10 @@ const Presentation = createContext<{
   renderAssistantExtension?: (messageId: string) => ReactNode;
 }>({});
 
+export type ComposerBehavior = Pick<ComponentProps<typeof ComposerPrimitive.Input>, 'minRows' | 'maxRows' | 'enterKeyHint' | 'onKeyDown'>;
+
 export interface AgentThreadProps {
+  composerBehavior?: ComposerBehavior;
   mode?: ConversationMode;
   messages: readonly AgentMessage[];
   pending?: AgentPendingTurn;
@@ -143,8 +149,9 @@ function approvedDetails(value: unknown) {
 
 const identity = (message: ThreadMessageLike) => message;
 
-function ThreadInput(props: ComponentProps<typeof ComposerPrimitive.Input>) {
+function ThreadInput({behavior, ...props}: Omit<ComponentProps<typeof ComposerPrimitive.Input>, 'submitMode' | 'submitOnEnter'> & {behavior?: ComposerBehavior}) {
   const history = unstable_useComposerInputHistory();
+  if (behavior) return <ComposerPrimitive.Input {...props} {...behavior} autoFocus={false} cancelOnEscape={false} submitMode="none" />;
   return <ComposerPrimitive.Input {...props} {...history} minRows={2} maxRows={7} />;
 }
 
@@ -158,7 +165,7 @@ function ThreadSend({ id, label, enabled }: { id?: string; label: string; enable
 
 export function AgentThread({
   mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
-  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels,
+  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -181,13 +188,14 @@ export function AgentThread({
       seen.add(message.id);
       return [{ id: message.id, role: message.role, content: message.role === 'assistant' ? publicReply(message.content) : message.content,
         createdAt: message.createdAt,
-        metadata: { custom: { source: message.source, pictures: publishedPictures(message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
+        metadata: { custom: { source: message.source, pictures: publishedPictures(message.role === 'user' && pending?.userMessageId === message.id && pending.inputImages !== undefined
+          ? pending.inputImages : message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
     });
     if (pending) {
       if (!pending.userMessageId || !seen.has(pending.userMessageId)) items.push(
         { id: pending.userMessageId ?? pending.key + "-user", role: "user", content: pending.input,
           createdAt: pending.createdAt,
-          metadata: { custom: { source: pending.source } } });
+          metadata: { custom: { source: pending.source, pictures: publishedPictures(pending.inputImages) } } });
       const details = pending.publicDetails === undefined ? persisted?.publicDetails : pending.publicDetails;
       items.push({ id: pending.assistantMessageId ?? pending.key + "-assistant", role: "assistant", content: publicReply(pending.text),
           createdAt: pending.createdAt, status: { type: "running" },
@@ -233,7 +241,7 @@ export function AgentThread({
           <ComposerPrimitive.Root className="av-agent-composer">
             {targets && <ComposerTarget {...targets} />}
             {skills && <ComposerSkillSelections {...skills} />}
-            <ThreadInput ref={inputRef} id={inputId} aria-label={text.input} placeholder={text.placeholder}
+            <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={text.placeholder}
               disabled={!inputEnabled && !pending} autoComplete="off" addAttachmentOnPaste={false} />
             {targets && <ComposerTargetMenu {...targets} />}
             {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}

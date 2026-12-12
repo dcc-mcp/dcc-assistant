@@ -1,0 +1,36 @@
+import type { AssistantClient } from './client.js';
+import { createHostClient, type HostMountOptions, type HostTransport } from './native-client.js';
+
+type Render = (container: Element, client?: AssistantClient) => () => void;
+
+// Rollup can invoke the factory once per entry. Keep ownership in their shared module.
+const owners = new WeakMap<Element, () => void>();
+
+/** The static shell and native bootstrap can arrive in either order on the same document. */
+export function assistantMounts(render: Render) {
+  function mount(container: Element, client?: AssistantClient, dispose?: () => void) {
+    const previous = owners.get(container);
+    if (previous && !client) return () => {};
+    previous?.();
+    let unmount: () => void;
+    try { unmount = render(container, client); }
+    catch (error) { dispose?.(); throw error; }
+    const close = () => {
+      if (owners.get(container) !== close) return;
+      owners.delete(container);
+      dispose?.();
+      unmount();
+    };
+    owners.set(container, close);
+    return close;
+  }
+  return {
+    mountAssistant(container: Element, client?: AssistantClient) {
+      return mount(container, client);
+    },
+    mountHostAssistant(container: Element, instanceId: string, transport: HostTransport, options: HostMountOptions) {
+      const binding = createHostClient(instanceId, transport, options);
+      return mount(container, binding.client, binding.dispose);
+    },
+  };
+}

@@ -3,6 +3,8 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2022',
+    // The host contract loads one stylesheet from the archive index.
+    cssCodeSplit: false,
     rollupOptions: {
       preserveEntrySignatures: 'strict',
       onwarn(warning, emit) { if (!(warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.message.includes('use client'))) emit(warning); },

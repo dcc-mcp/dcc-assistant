@@ -1,6 +1,12 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, Check, ChevronUp, Copy, CornerUpLeft, PanelRightOpen } from 'lucide-react';
-import { RichMarkdown } from './RichMarkdown.js';
+import { CodeCopy, RichMarkdown } from './RichMarkdown.js';
+import { PersonalWorkbenchHeader, StreamExpression, type PersonalWorkbenchHeaderProps } from './PersonalWorkbenchHeader.js';
+import { publishedImages, publishedPictures } from '../../src/conversation/images.js';
+import { Gallery } from '../../src/conversation/Gallery.js';
+import { publicReply } from '../../src/presentation.js';
+import { HostFields } from '../../src/host-fields.js';
+import { hostTheme, hostPolicy, hostSubmitMode, nativeHostStyle, type HostAppearance } from '../../src/conversation/HostTheme.js';
 import { ActivityTraceDisclosure } from './ActivityTraceDisclosure.js';
 import { DocumentPreviewCard } from './DocumentPreviewCard.js';
 import { stripLeadingMetadataBlocks } from './metadata.js';
@@ -41,11 +47,15 @@ export interface PersonalWorkbenchThreadProps {
   /** Supply an immutable, authorized snapshot from one instance/agent/session only. */
   turns: readonly PersonalTurn[];
   currentSurface?: string;
+  /** Optional native appearance for the embedding panel. Only a host can choose this surface. */
+  host?: HostAppearance;
   chatSkin?: ChatSkinId;
   theme?: 'dark' | 'light';
   reasoningDisplayMode?: ReasoningDisplayMode;
   emptyState?: ReactNode;
+  /** Pass null to intentionally hide the default embedded header. */
   header?: ReactNode;
+  assistant?: PersonalWorkbenchHeaderProps;
   composer?: ReactNode;
   archiveSummary?: string;
   onLoadOlder?: () => void;
@@ -58,13 +68,16 @@ type TurnProps = Pick<PersonalWorkbenchThreadProps, 'onCopy'|'onQuote'|'onReport
   turn: PersonalTurn; showTimestamp: boolean; chatSkin: ChatSkinId; currentSurface: string; reasoningDisplayMode: ReasoningDisplayMode;
 };
 const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
-  const [copiedKind, setCopiedKind] = useState<'reply'|'user'|null>(null);
+  const [copiedKind, setCopiedKind] = useState<'reply'|'user'|'failed'|null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const sourceBadge = formatSourceBadge(turn.source, currentSurface);
   const cleanUserText = stripLeadingMetadataBlocks(turn.userText ?? '');
+  const reply = useMemo(() => publicReply(turn.replyMarkdown), [turn.replyMarkdown]);
+  const userImages = useMemo(() => publishedPictures(turn.userImages), [turn.userImages]);
+  const replyImages = useMemo(() => publishedPictures(turn.replyImages), [turn.replyImages]);
   const hasUserContent = Boolean(
-    cleanUserText ||
+    cleanUserText || userImages.length ||
     sourceBadge ||
     turn.quotedText ||
     (turn.skillChips?.length ?? 0) > 0 ||
@@ -74,9 +87,9 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
   );
   const copyText = async (text: string, kind: 'reply'|'user') => {
     if (!onCopy) return;
-    try { await onCopy(text); } catch { return; } // Host reports clipboard errors; never pretend copy succeeded.
+    try { await onCopy(text); setCopiedKind(kind); }
+    catch { setCopiedKind('failed'); }
     clearTimeout(timer.current);
-    setCopiedKind(kind);
     timer.current = setTimeout(() => setCopiedKind(null), 1400);
   };
   return (
@@ -87,6 +100,7 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
         </div>
       )}
 
+      {copiedKind === 'failed' && <p role="status">复制失败</p>}
       {/* 1. User Message Card (Skin-aware tail geometry + clean RichMarkdown + Antigravity side quick-actions) */}
       {hasUserContent && (
         <div className="group/user flex flex-col items-end gap-1.5">
@@ -121,13 +135,14 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
           {Boolean(turn.documents?.length) && <div className="flex max-w-full flex-wrap justify-end gap-2">
             {turn.documents?.map((d) => <DocumentPreviewCard key={d.id} name={d.name} previewText={d.previewText} sizeBytes={d.sizeBytes} />)}
           </div>}
+          {userImages.length > 0 && <div className="dcc-request-media"><Gallery pictures={userImages} /></div>}
           {cleanUserText && (
             <div className="flex max-w-[92%] items-center justify-end gap-1.5 sm:max-w-[84%]">
-              <div className="hidden shrink-0 items-center gap-0.5 text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover/user:opacity-100 group-focus-within/user:opacity-100 sm:flex">
+              <div className="dcc-message-actions flex shrink-0 items-center gap-0.5 text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover/user:opacity-100 group-focus-within/user:opacity-100">
                 {onCopy && <button
                   type="button"
                   onClick={() => void copyText(cleanUserText, 'user')}
-                  title={'复制消息'}
+                  aria-label="复制消息" title="复制消息"
                   className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
                 >
                   {copiedKind === 'user' ? <Check size={11.5} /> : <Copy size={11.5} />}
@@ -135,7 +150,7 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
                 {onQuote && <button
                   type="button"
                   onClick={() => onQuote(cleanUserText.slice(0, 140))}
-                  title={'引用消息'}
+                  aria-label="引用消息" title="引用消息"
                   className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
                 >
                   <CornerUpLeft size={11.5} />
@@ -163,14 +178,15 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
           thoughtDurationSec={turn.thoughtDurationSec ?? ''}
           steps={turn.steps ?? []}
           streaming={Boolean(turn.streaming)}
-          hasReplyText={Boolean(turn.replyMarkdown)}
+          hasReplyText={Boolean(reply)}
           displayMode={reasoningDisplayMode}
         />
 
-        {(Boolean(turn.replyMarkdown) || Boolean(turn.errorText)) && (
+        {replyImages.length > 0 && <Gallery pictures={replyImages} />}
+        {(Boolean(reply) || Boolean(turn.errorText)) && (
           <div className={`min-w-0 ${resolveAssistantSurfaceClass(chatSkin)}`}>
-            {turn.replyMarkdown && (
-              <RichMarkdown content={turn.replyMarkdown} />
+            {reply && (
+              <RichMarkdown content={reply} />
             )}
 
             {turn.errorText && (
@@ -183,11 +199,11 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
         )}
 
         {/* Quiet Action Bar */}
-        {!turn.streaming && turn.replyMarkdown && (onCopy || onQuote || onReport) && (
-          <div className="flex items-center gap-1 px-1 text-[11.5px] text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        {!turn.streaming && reply && (onCopy || onQuote || onReport) && (
+          <div className="dcc-message-actions flex flex-wrap items-center gap-1 px-1 text-[11.5px] text-[var(--dcc-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             {onCopy && <button
               type="button"
-              onClick={() => void copyText(turn.replyMarkdown, 'reply')}
+              onClick={() => void copyText(reply, 'reply')}
               className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
             >
               {copiedKind === 'reply' ? <Check size={11.5} /> : <Copy size={11.5} />}
@@ -197,7 +213,7 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
             {onQuote && <button
               type="button"
               onClick={() =>
-                onQuote((turn.replyMarkdown || cleanUserText).slice(0, 140))
+                onQuote((reply || cleanUserText).slice(0, 140))
               }
               className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
             >
@@ -205,16 +221,16 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
               <span>引用回复</span>
             </button>}
 
-            {onReport && turn.replyMarkdown.length > 120 && (
+            {onReport && reply.length > 120 && (
               <button
                 type="button"
                 onClick={() => {
-                  const headingMatch = turn.replyMarkdown.match(/^#+\s+(.+)$/m);
+                  const headingMatch = reply.match(/^#+\s+(.+)$/m);
                   const reportTitle =
                     headingMatch?.[1]?.trim() ||
                     cleanUserText.slice(0, 26) ||
                     '分析报告';
-                  onReport(reportTitle, turn.replyMarkdown);
+                  onReport(reportTitle, reply);
                 }}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-[var(--dcc-hover)] hover:text-[var(--dcc-text)]"
               >
@@ -229,19 +245,38 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
   );
 });
 
-export function PersonalWorkbenchThread({turns, currentSurface = 'desktop', chatSkin = 'antigravity-studio', theme = 'dark', reasoningDisplayMode = 'minimal', emptyState, header, composer, archiveSummary, onLoadOlder, onQuote, onCopy, onReport}: PersonalWorkbenchThreadProps) {
+export function PersonalWorkbenchThread({turns, host, currentSurface = host?.id ?? 'desktop', chatSkin = 'antigravity-studio', theme, reasoningDisplayMode = 'minimal', emptyState, header, assistant, composer, archiveSummary, onLoadOlder, onQuote, onCopy, onReport}: PersonalWorkbenchThreadProps) {
+  const surface = hostTheme(currentSurface);
+  const policy = hostPolicy(surface?.id);
+  const native = policy && hostPolicy(host?.id)?.id === policy.id ? host : undefined;
+  const scheme = (native?.theme === 'dark' || native?.theme === 'light' ? native.theme : theme) ?? policy?.defaultTheme ?? 'dark';
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = turns.at(-1);
+  const expression = last?.streaming !== true ? 'idle' : last.errorText ? 'failed' :
+    publicReply(last.replyMarkdown).trim() || publishedImages(last.replyImages).length ? 'speaking' : 'thinking';
   useEffect(() => {
     const el = scrollRef.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [last?.id, last?.replyMarkdown.length, last?.errorText?.length]);
+  }, [last?.id, last?.replyMarkdown.length, last?.errorText?.length, last?.userImages, last?.replyImages]);
   return (
-    <section className="dcc-personal-workbench" aria-label="个人助手对话" data-theme={theme} data-chat-skin={chatSkin}>
-      {header}
+    <section className="dcc-personal-workbench" aria-label="DCC Buddy 个人助手对话" data-theme={scheme} data-chat-skin={chatSkin}
+      data-dcc-host={surface?.id} data-dcc-theme={surface ? scheme : undefined} data-dcc-surface={surface?.surface}
+      data-dcc-input={surface?.input} data-dcc-density={surface?.density} data-dcc-dock={policy?.dock}
+      data-dcc-submit={policy && hostSubmitMode(policy, native?.submitMode)}
+      style={surface ? {...surface.style, ...(native ? nativeHostStyle(native) : {})} : undefined}>
+      <StreamExpression.Provider value={{state: expression, policy, runKey: last?.streaming ? last.runKey : undefined}}>
+        {header === undefined
+          ? <PersonalWorkbenchHeader {...(assistant ?? {agentDisplayName:'DCC Buddy'})} /> : header}
+      </StreamExpression.Provider>
+      {native && <HostFields host={native} />}
       <div
         ref={scrollRef}
+        onLoadCapture={event => {
+          if (pinned.current && (event.target as HTMLElement).closest('.dc-gallery')) {
+            event.currentTarget.scrollTop = event.currentTarget.scrollHeight;
+          }
+        }}
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32; }}
         className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-5 sm:py-5 lg:px-7"
       >
@@ -275,11 +310,15 @@ export function PersonalWorkbenchThread({turns, currentSurface = 'desktop', chat
           )}
           {turns.length === 0 && emptyState}
 
-          {turns.map((turn, idx) => {
-            const prevTs = idx > 0 ? turns[idx - 1]?.timestamp : '';
-            const showTimestamp = idx === 0 || (Boolean(turn.timestamp) && turn.timestamp !== prevTs);
-            return <TurnItem key={turn.id} turn={turn} showTimestamp={showTimestamp} chatSkin={chatSkin} currentSurface={currentSurface} reasoningDisplayMode={reasoningDisplayMode} onCopy={onCopy} onQuote={onQuote} onReport={onReport} />;
-          })}
+          <CodeCopy.Provider value={onCopy}>
+            {turns.map((turn, idx) => {
+              const prevTs = idx > 0 ? turns[idx - 1]?.timestamp : '';
+              const showTimestamp = idx === 0 || (Boolean(turn.timestamp) && turn.timestamp !== prevTs);
+              return <TurnItem key={turn.id} turn={turn} showTimestamp={showTimestamp} chatSkin={chatSkin}
+                currentSurface={currentSurface} reasoningDisplayMode={reasoningDisplayMode}
+                onCopy={onCopy} onQuote={onQuote} onReport={onReport} />;
+            })}
+          </CodeCopy.Provider>
         </div>
       </div>
       {composer}

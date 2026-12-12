@@ -1,0 +1,79 @@
+# DCC Buddy in an embedded editor
+
+The host provides the application identity through the same immutable, instance-scoped `AssistantClient` snapshot as the conversation. Only the embedding host selects the appearance. A message source, model text, tool target or routing directive cannot change a panel. Leave `host` out for the standalone web or Desktop surface. An unknown ID leaves the default theme and controls intact.
+
+## Native entry
+
+The native SDK and the legacy Unreal entry import `mountHostAssistant` from the packaged `host.js`. Use it only in the verified document after the native registration handshake.
+
+```ts
+const unmount = mountHostAssistant(container, instanceId, {
+  read: readApprovedSnapshot,
+  dispatch: dispatchScopedIntent,
+  returnHostFocus: optionalNativeFocusCallback,
+}, {surface: 'maya', appearance: initialAppearance});
+```
+
+This adapter keeps credentials and service discovery entirely outside web code. It serializes reads and mutations, refreshes after dispatch and retires stale subscriptions on replacement. The native transport handles only `openSession`, `createSession`, `send` and `cancel` intents. A separate optional capability handles focus. Do not tunnel it through the command channel. The native `surface` never changes during a mount. A subsequent snapshot with another host or instance disconnects the client. Call `unmount()` on page disposal.
+
+See the [offline integration audit](host-integration-audit.md) for the observed SDK and Desktop boundaries. The browser package targets a WebView. Use the Vite SSR tests for offline rendering.
+
+## Snapshot
+
+```ts
+const host: HostAppearance = {
+  id: 'maya',
+  theme: 'dark',
+  colors: {panel: '#373737', text: '#E6E6E6'},
+  font: 'Segoe UI',
+  fontSize: 13,
+  fields: [
+    {label: 'RX', value: '18°'},
+    {label: 'RY', value: '0°'},
+    {label: 'RZ', value: '−6°'},
+  ],
+};
+```
+
+The values above are illustrative. Publish a replacement snapshot on native theme, selection or text-scale change. Supply only approved labels and display values. Omit paths, handles, raw document data and unreviewed scene metadata. The UI projects up to four nonempty labels of at most 24 characters and values of at most 80. The fields are read-only and disappear if no session is active in the client route.
+
+`hostTheme(id)` returns `{id, style, density, surface, input}`. It matches complete IDs, product names and declared aliases, ignoring case and separators. A version suffix or executable extension is accepted. Examples include `Maya 2026`, `3ds Max`, `UE5`, `PS`, `DaVinci Resolve` and `substance-painter`. The Roblox IDs share one Studio profile. Epic Games Launcher and Unreal Engine use separate profiles. Do not send a process path or infer the embedding product from a conversation.
+
+## Desktop integration
+
+The shared [theme functions](../src/conversation/HostTheme.ts) have no runtime imports. Import [host.css](../src/conversation/host.css) after the normal conversation stylesheet in the host wrapper. Both files are picked up by the existing local conversation sync. The static Assistant ZIP already bundles the CSS.
+
+```tsx
+const t = hostTheme(appearance?.id);
+const p = hostPolicy(t?.id);
+const attrs = t && p && appearance ? {
+  'data-dcc-host': t.id,
+  'data-dcc-theme': appearance.theme,
+  'data-dcc-density': t.density,
+  'data-dcc-surface': t.surface,
+  'data-dcc-input': t.input,
+  'data-dcc-dock': p.dock,
+  style: {...t.style, ...nativeHostStyle(appearance)},
+} : {};
+return <section {...attrs}>{children}</section>;
+```
+
+Set these attributes only on the embedded subtree. The CSS accepts `data-dcc-slot` values `toolbar`, `header`, `panel`, `thread`, `composer` and `send` on existing controls. The host can use `hostFields(appearance)` to supply a read-only definition list in a `dc-host-fields` container. Native navigation, app branding, selected theme and saved dock geometry stay with the application.
+
+Native color names are `canvas`, `panel`, `inset`, `text`, `muted`, `line`, `accent`, `action`, `onAction`, `focus`, `link`, `success`, `warning` and `danger`. The adapter accepts opaque six-digit hex colors, a single font-family name, and a UI size between 12 and 32 logical pixels. A supplied `dpi` never scales CSS geometry. Only `fontSizeUnit: 'device-px'` converts an explicitly physical font size by multiplying it by 96 and dividing by the declared DPI. Without a valid DPI the physical override is discarded. Override paired backgrounds and text together and check their contrast. The corresponding CSS properties start with `--dcc-native-` and use kebab case. For example `onAction` maps to `--dcc-native-on-action`. Photoshop can use UXP theme variables directly. Explicit appearance values take precedence. A surrounding theme is respected when the panel has no explicit scheme. Studio values fill remaining gaps.
+
+## Interaction
+
+- `hostPolicy(id)` supplies a preferred dock and width in logical pixels, a compact-layout threshold, a focus destination, protected key examples and a default send mode. Use the host's own DPI scaling once. The product never moves a native panel. Wide bottom docks give the composer its own column from 560 px of conversation width. Narrow docks return to one column. Pen targets are 48 px and other primary targets at least 44 px.
+- The composer uses `enter` or `ctrlEnter` according to the host policy, and accepts a `host.submitMode` override only when the selected chord is free. Resolve the final value with `hostSubmitMode(policy, host.submitMode)` for both the keyboard and hint. In multiline mode use Ctrl or Command plus Enter to send. Shift plus Enter always inserts a newline. ComfyUI keeps its queue shortcut. No document-level shortcut listener is registered by the adapter.
+- `hostComposerKey(event, mode, hostId)` handles only an already focused composer. First let the IME, open menus and existing controls process the event. Ignore handled events, composition and key code 229. A `send` result goes through the original form and authorization guards. Repeats never send. Escape never becomes a run cancellation in an embedded composer.
+- The host can expose `returnHostFocus(instanceId, destination)` to enable the return button and Escape handoff. Revalidate the owner and supported destination in native code. The UI checks the latest instance, agent, session and host before dispatch. Without that callback there is no handoff button or fake success. Keep the Stop button available while a run is pending.
+- The controlled Personal Workbench uses its explicit `currentSurface` prop first, otherwise `host.id`. An appearance for a different host is ignored. It never parses transcript sources for theming. Its composer remains host-owned. Apply the same pure key helper there when the native editor allows it.
+
+## Provenance and verification
+
+See [the source and design register](host-sources.md) for the 62 profiles, native API references, precise scope of sampled colors and fallback decisions. The adapter catalog has 50 IDs for 49 products. The additional 13 come from the Desktop application inventory. Catalog coverage does not establish installation, a live connection, or verified behavior on a particular version.
+
+Regenerate only in Artwork. From this checkout, run `node scripts/vendor-hosts.mjs <local-artwork>`, then repeat with `--check`. This copies the two generated files and source register. Normal builds never read a sibling checkout. Desktop uses its regular local conversation sync. The Artwork command `node tools/hosts/verify.mjs <local-conversation-directory>` checks the exact shared bytes and runs the common contract tests against either consumer. Use Node 24.
+
+`npm test` exercises the real scoped Assistant via SSR, the keyboard decision model, aliases, rejected inputs and stale capabilities. The production archive includes the register in `legal/DCC-Buddy-host-sources.md`. The standalone package includes `dist/host-sources.md`. The proof sheets are design examples. Native focus, real keyboard layouts, tablet gestures, DPI scaling and live appearance require separate host testing.

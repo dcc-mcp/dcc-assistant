@@ -13,13 +13,23 @@
   --av-agent-accent-text: var(--dc-on-action);
   font-family: "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
-.dc-family, .dc-buddy { display: block; flex: none; background: center / contain no-repeat; }
-.dc-family { width: 96px; height: 24px; margin-inline-end: auto; background-image: url('./brand/dcc-mcp-wordmark-dark.svg'); }
-.dc-buddy { width: 32px; height: 32px; background-image: url('./brand/buddy-dark.svg'); }
-[data-theme="light"] .dc-family { background-image: url('./brand/dcc-mcp-wordmark-light.svg'); }
-[data-theme="light"] .dc-buddy { background-image: url('./brand/buddy-light.svg'); }
+.dcc-buddy-lockup, .dc-buddy { display: block; flex: none; background: center / contain no-repeat; }
+.dcc-buddy-lockup {
+  width: 192px;
+  height: var(--dcc-target, 44px);
+  margin-inline-end: auto;
+  background-image: url('./brand/dcc-buddy-lockup-dark.svg?no-inline');
+}
+.dc-buddy { width: 32px; height: 32px; background-image: url('./brand/buddy-dark.svg?no-inline'); }
+:is([data-theme="light"], [data-dcc-theme="light"]) .dcc-buddy-lockup { background-image: url('./brand/dcc-buddy-lockup-light.svg?no-inline'); }
+:is([data-theme="light"], [data-dcc-theme="light"]) .dc-buddy { background-image: url('./brand/buddy-light.svg?no-inline'); }
+@media print {
+  .cm-workbench .dcc-buddy-lockup { background-image: url('./brand/dcc-buddy-lockup-mono.svg?no-inline'); }
+}
 .cm-workbench .cm-empty-icon { border-radius: 0; }
-.cm-empty-icon .dc-buddy { width: 100%; height: 100%; }
+.cm-workbench .dc-assistant-portrait { display: block; flex: none; line-height: 0; }
+.cm-workbench .cm-main-agent-avatar { border-radius: 0; }
+.cm-workbench img.dc-assistant-portrait { object-fit: cover; border-radius: 50%; }
 .cm-workbench .cm-online { color: var(--dc-success); }
 .cm-workbench :is(.cm-icon,.cm-identity-detail) { color: var(--dc-muted); }
 .cm-workbench .cm-icon { justify-content: center; min-width: 44px; min-height: 44px; }
@@ -28,11 +38,14 @@
 .cm-workbench .cm-history-search, .cm-workbench .cm-history-list button:hover, .cm-workbench .cm-icon:hover:not(:disabled),
 .cm-workbench .cm-connection-status:hover:not(:disabled) { background: var(--dc-inset); color: var(--dc-text); }
 .cm-workbench .cm-history-list button[aria-current] { box-shadow: inset 3px 0 var(--dc-action); }
-.cm-workbench .cm-mode-picker select { background: var(--dc-panel); color: var(--dc-text); }
+.cm-workbench .cm-mode-picker select { min-height: var(--dcc-target, 44px); background: var(--dc-panel); color: var(--dc-text); }
 .cm-workbench.av-agent-workspace :focus-visible { outline-color: var(--dc-focus); }
 .cm-workbench .cm-notice { border-color: var(--dc-warning); }
+@container (max-width: 640px) {
+  .dcc-buddy-lockup { display: none; }
+}
 @container (max-width: 520px) {
-  .dc-family, .cm-mode-picker > span { display: none; }
+  .cm-mode-picker > span { display: none; }
   .cm-workbench .av-workspace-toolbar { gap: 4px; padding-inline: 8px; }
   .cm-workbench .cm-chat-header { padding-inline: 12px; }
 }

@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createElement as h} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import test from 'node:test';
+import {PersonalWorkbenchThread, PreviewGuard, toPersonalTurns} from '@dcc-mcp/personal-workbench';
+
+const image = {name:'Frame <A>',mimeType:'image/png',
+  data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
+const paint=(turns,props={})=>renderToStaticMarkup(h(PersonalWorkbenchThread,{turns,...props}));
+
+test('both sides of the workbench preserve only public images, including image-only turns',()=>{
+  const turns=toPersonalTurns([
+    {id:'u',role:'user',content:'',images:[{...image,path:'PRIVATE'}]},
+    {id:'a',role:'assistant',content:'',images:[image,image,image,image]},
+    {id:'extra',role:'assistant',content:'caption',images:[image,image,image]},
+  ]);
+  const html=paint(turns,{header:null});
+  assert.equal(html.match(/<img /g)?.length,8);
+  assert.match(html,/data-columns="1"/);
+  assert.match(html,/data-columns="2"/);
+  assert.match(html,/data-columns="3"/);
+  assert.match(html,/aria-label="预览 Frame &lt;A&gt;"/);
+  assert.match(html,/aria-haspopup="dialog"/);
+  assert.doesNotMatch(JSON.stringify(turns),/PRIVATE/);
+  assert.doesNotMatch(html,/PRIVATE|dcc-prose-user/);
+  assert.ok(PreviewGuard.Provider);
+});
+
+test('only approved image output changes the live expression, with no activation from a user attachment',()=>{
+  const live={id:'r',streaming:true,replyMarkdown:''};
+  assert.match(paint([{...live,userImages:[image]}]),/data-state="thinking"/);
+  assert.match(paint([{...live,replyImages:[image]}]),/data-state="speaking"/);
+  assert.match(paint([{...live,replyImages:[{...image,mimeType:'image/svg+xml'}]}]),/data-state="thinking"/);
+  const repeated = {id:'same',role:'assistant',content:'Visible',images:[image]};
+  assert.equal(toPersonalTurns([repeated,repeated]).length,1);
+});
+
+test('image projection is scoped by run and bounded across split responses',()=>{
+  const messages=[
+    {id:'msg_run_one_user',role:'user',content:'Same'},
+    {id:'msg_run_two_user',role:'user',content:'Same'},
+    {id:'msg_run_one_assistant',role:'assistant',content:'One',images:Array(10).fill(image)},
+    {id:'more',role:'assistant',content:'Two',context:{attrs:{run_id:'run_one'}},images:Array(8).fill(image)},
+  ];
+  const turns=toPersonalTurns(messages);
+  assert.equal(turns[0].replyImages.length,12);
+  assert.equal(turns[1].replyImages,undefined);
+  assert.equal(turns[0].replyMarkdown,'One\n\nTwo');
+  const invalid=[{src:'file:///PRIVATE'},{...image,mimeType:'image/svg+xml'},{...image,data:'https://example.invalid'}];
+  const html=paint([{id:'invalid',userImages:invalid,replyImages:invalid,replyMarkdown:'![text](https://example.invalid)'}],{header:null});
+  assert.doesNotMatch(html, /PRIVATE|<img |example.invalid|dc-gallery/);
+});
+
+test('direct and historical assistant text suppress hidden envelopes before presentation and action eligibility',()=>{
+  const content='<think>PRIVATE</think>\n\n```auroraview-tool\nPRIVATE\n```\n\nVisible';
+  const turns=toPersonalTurns([{id:'r',role:'assistant',content}]);
+  assert.doesNotMatch(turns[0].replyMarkdown,/PRIVATE/);
+  const reply=paint([{id:'r',replyMarkdown:content+'\n\n```ts\nconst n = 1;\n```'}],{onCopy(){}});
+  assert.match(reply,/Visible/);
+  assert.match(reply,/复制代码/);
+  assert.doesNotMatch(reply,/PRIVATE/);
+  const hidden=paint([{id:'r',replyMarkdown:'<analysis>PRIVATE</analysis>'}],{onCopy(){},onQuote(){},onReport(){}});
+  assert.doesNotMatch(hidden,/PRIVATE|复制回复|引用回复|在右侧容器展开/);
+});
+
+test('the scoped stylesheet ships actual gallery, preview, focus and narrow layout rules',async()=>{
+  const css=await readFile(new URL(import.meta.resolve('@dcc-mcp/personal-workbench/styles.css')),'utf8');
+  for(const part of ['.dc-gallery[data-columns="2"]','.dc-preview[open]','.dc-thumb','.dc-preview .dc-stage[data-zoom="true"]','.dc-gallery :focus-visible','.dc-copy']) {
+    assert.ok(css.includes('.dcc-personal-workbench '+part),part);
+  }
+  assert.match(css,/@container \(max-width: 380px\)/);
+});
+
+test('standalone and surface-only entry points get a visible default without pretending to be connected',()=>{
+  for (const [currentSurface,profile] of [['desktop','classic'],['mobile','classic'],['Maya','classic'],['Photoshop','fold'],['Word','chick']]) {
+    const html=paint([],{currentSurface});
+    assert.ok(html.includes('data-profile="'+profile+'"'),currentSurface);
+    assert.match(html,/data-state="idle"/);
+    assert.match(html,/data-assistant-role="lead"/);
+    assert.doesNotMatch(html,/已连接|正在执行|正在调用/);
+  }
+  assert.doesNotMatch(paint([],{header:null}), /<img /);
+});
+
+test('the bound workbench defaults to its host identity and rejects stale pending activity',()=>{
+  const host={id:'blender',dpi:144,fontSize:24,fontSizeUnit:'device-px'};
+  const active={id:'turn',runKey:'current',streaming:true,replyMarkdown:''};
+  const tool={kind:'tool',status:'running',name:'Inspect',protocol:'cua'};
+  const assistant={agentDisplayName:'DCC Buddy',pending:{key:'stale',publicDetails:[tool]}};
+  const ordinary=paint([active],{host});
+  assert.match(ordinary,/data-profile="fold"/);
+  assert.match(ordinary,/data-assistant-role="lead"/);
+  assert.match(ordinary,/data-dcc-specialty="model"/);
+  assert.match(ordinary,/--dcc-native-type:16px/);
+  assert.match(paint([active],{host,assistant}),/data-state="thinking"/);
+  const running={...assistant,profile:'chick',role:'rig',pending:{key:'current',publicDetails:[tool]}};
+  const html=paint([active],{host,assistant:running});
+  assert.match(html,/data-profile="chick"/);
+  assert.match(html,/data-assistant-role="rig"/);
+  assert.match(html,/data-state="cua"/);
+  assert.match(paint([{...active,errorText:'Stopped'}],{host,assistant:running}),/data-state="failed"/);
+  assert.doesNotMatch(paint([],{host,header:null}),/dc-persona/);
+});

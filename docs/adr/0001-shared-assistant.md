@@ -4,7 +4,7 @@
 
 | Owner | Responsibility |
 | --- | --- |
-| DCC Assistant | The shared conversation UX and portable `dcc-assistant-web-<version>.zip`, with `index.html` at its root, relative assets, version and SHA-256. No credentials, native commands or new tool execution engine. |
+| DCC Buddy | The shared conversation UX and portable `dcc-assistant-web-<version>.zip`, with `index.html` at its root, relative assets, version and SHA-256. No credentials, native commands or new tool execution engine. |
 | DCC MCP Desktop | Supplies the Personal Agent runtime integration and client-facing session contract. Selects a compatible UI version, hosts it, and retains native/account settings and desktop-only UI. CueMesh remains the owner of agent execution, authorization and sessions; see [Desktop ADR 0006](https://github.com/dcc-mcp/dcc-mcp-desktop/blob/main/docs/adr/0006-personal-agent-workspace.md). |
 | [Maya Assistant](https://github.com/dcc-mcp/maya-assistant) | Registers the Maya menu, identifies the originating local MCP instance, asks Desktop for a scoped session and mounts or focuses the UI through the Maya AuroraView adapter. |
 | AuroraView Maya / Core | Native view ownership, supported local asset origins, UI-thread and disposal semantics. No assistant-specific agent or auth implementation. |

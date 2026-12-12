@@ -22,6 +22,12 @@ test('new or invalid preferences default to Simple and preference is not auth st
   for(const v of [undefined,null,{},'CODING','invalid']) assert.equal(readMode(v),'simple');
   assert.equal(readMode('coding'),'coding');
 });
+test('workbench control markers are hidden on the web route and code examples remain literal', () => {
+  const content = 'Public [AUTONOMY_TASK:PRIVATE] update\n[heartbeat_ok]\n\n`[MEMORY_REMEMBER:keep]`';
+  assert.equal(publicReply(content), 'Public  update\n\n\n`[MEMORY_REMEMBER:keep]`');
+  assert.equal(publicReply('```js\n[AUTONOMY_DONE:example]\n```'), '```js\n[AUTONOMY_DONE:example]\n```');
+});
+
 test('only provider-published scalar fields survive the projection',()=>{
   const {activities,summaries}=publicDetails(operations);
   assert.deepEqual(summaries,['Public milestone']);
