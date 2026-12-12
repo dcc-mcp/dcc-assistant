@@ -39,8 +39,8 @@ export function useSmoothStreamedText(text: string, streaming: boolean): string 
     const replaced = text.length < targetTextRef.current.length ||
       !text.startsWith(targetTextRef.current);
     targetTextRef.current = text;
-    if (replaced || replacedRef.current) {
-      replacedRef.current = true;
+    replacedRef.current = replaced;
+    if (replaced) {
       stateRef.current = createSmoothRevealState(text.length);
       emittedRef.current = text.length;
       setRevealedCount(text.length);
@@ -71,7 +71,7 @@ export function useSmoothStreamedText(text: string, streaming: boolean): string 
     }
   }, []);
 
-  if (!streaming || revealedCount >= text.length || replacedRef.current) {
+  if (!streaming || !revealedCount || revealedCount >= text.length || !text.startsWith(targetTextRef.current) || replacedRef.current) {
     return text;
   }
   return text.slice(0, revealedCount);

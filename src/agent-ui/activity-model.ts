@@ -13,7 +13,8 @@ export const AGENT_ACTIVITY_LIMITS = Object.freeze({
   patch: 1_048_576,
 });
 
-export type AgentActivityStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+import type { AgentActivityStatus } from "../conversation/transcript-types.js";
+export type { AgentActivityStatus } from "../conversation/transcript-types.js";
 
 interface AgentActivityBase {
   /** Stable host or runtime identity. When absent, the list uses a deterministic UI key. */

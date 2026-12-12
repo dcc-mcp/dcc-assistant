@@ -233,3 +233,6 @@
 .cm-workbench .av-agent-thread :is(.cm-run-option,.cm-run-option select) { color: var(--dc-muted); white-space: nowrap; }
 .cm-workbench .av-agent-thread .cm-run-option:is(:hover,:focus-within) { background: var(--dc-inset); color: var(--dc-text); }
 .cm-workbench .av-agent-thread .av-agent-mention-chip { background: var(--dc-inset); color: var(--dc-text); }
+
+.dc-reply > .dc-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dc-reply .dc-speak[aria-pressed="true"] { color: var(--dc-link); }

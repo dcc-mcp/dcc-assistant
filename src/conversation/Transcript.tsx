@@ -2,9 +2,9 @@ import { memo, Suspense, useDeferredValue, useId, useMemo, useState, type Compon
 import { ChevronDown, FileDiff, Images, SquareTerminal, Wrench } from 'lucide-react';
 import { Gallery, ReplyPictures } from './Gallery.js';
 import { publishedPictures, type Picture, type PublishedImage } from './images.js';
-import type { PublicDetail, TranscriptBlock } from '../presentation.js';
+import type { PublicDetail, TranscriptBlock } from './transcript-types.js';
 
-export type { TranscriptBlock } from '../presentation.js';
+export type { TranscriptBlock } from './transcript-types.js';
 
 type Prose = ComponentType<{content: string}>;
 type Diff = Extract<PublicDetail, {kind:'diff'}>;

@@ -1,3 +1,4 @@
+import { ReadReply } from './ReadReply.js';
 import { lazy, useRef, type ReactNode } from 'react';
 import { ActivityDots, useVisibleActivity } from './ActivityDots.js';
 import { CopyButton } from './CopyButton.js';
@@ -30,7 +31,7 @@ export interface ReplyProps extends Pick<TranscriptProps, 'blocks' | 'showDetail
 export function ConversationReply({ text, running, waiting, copy, pictures, activity, blocks,
   showDetails, renderDiff, showActivityDots = true }: ReplyProps) {
   const previousText = useRef(text);
-  const appending = running && text.startsWith(previousText.current);
+  const appending = running && !!previousText.current && text.startsWith(previousText.current);
   previousText.current = text;
   // Blocks are authoritative: preserve `[]`, views, evidence, diffs and unified prose.
   // Only a genuine cumulative plain-text stream is smoothed; first/replaced/final frames are exact.
@@ -38,13 +39,18 @@ export function ConversationReply({ text, running, waiting, copy, pictures, acti
   const throttled = useThrottledStreamingValue(
     streamed, appending && streamed.length > 2000, streamed.length > 6000 ? 80 : 48,
   );
-  const visibleText = !blocks && appending ? (streamed.length > 2000 ? throttled : streamed) : text;
+  const visibleText = !blocks && appending
+    ? (streamed.length > 2000 && throttled && streamed.startsWith(throttled) ? throttled : streamed)
+    : text;
   return <div className="dc-reply" data-streaming={running}>
     {activity}
     <Transcript text={visibleText} pictures={pictures} blocks={blocks} showDetails={showDetails}
       renderDiff={renderDiff} streaming={running && showActivityDots} Markdown={Markdown} />
     {running ? <StreamStatus label={waiting} busy={showActivityDots} />
-      : text.trim() && <CopyButton value={text} label={copy} />}
+      : text.trim() && <div className="dc-reply-actions">
+          <CopyButton value={text} label={copy} />
+          <ReadReply text={text} />
+        </div>}
   </div>;
 }
 
