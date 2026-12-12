@@ -4,6 +4,7 @@ import type { PublicDetail, HostNotice } from './presentation.js';
 import { validRun, type RunIdentity } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
+import { checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent {
@@ -36,6 +37,8 @@ export interface ViewState {
   canSend: boolean;
   canCancel: boolean;
   canCreate: boolean;
+  /** Opt-in, session-scoped capabilities. An absent composer retains plain text sends. */
+  composer?: ComposerCapabilities;
 }
 export interface AssistantClient {
   /** Immutable for the lifetime of the mount. A host change requires unmount/remount. */
@@ -46,7 +49,7 @@ export interface AssistantClient {
   subscribe(onChange: () => void): () => void;
   openSession(instanceId: string, id: string): Promise<void>;
   createSession(instanceId: string, agentId: string): Promise<void>;
-  send(instanceId: string, sessionId: string, text: string): Promise<void>;
+  send(instanceId: string, sessionId: string, text: string, context?: TurnContext): Promise<void>;
   cancel(instanceId: string, sessionId: string, runKey: string): Promise<void>;
 }
 const empty: ViewState = Object.freeze({ connected: false, instanceId: '', sessions: [], messages: [], canSend: false, canCancel: false, canCreate: false });
@@ -60,7 +63,14 @@ export function currentSession(view: ViewState) {
 export function sameRun(a?: RunIdentity, b?: RunIdentity) {
   return !!a && !!b && validRun(a) && validRun(b) && a.key === b.key && a.attempt === b.attempt;
 }
-export type Intent = {kind: 'send'; text: string} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'} | {kind: 'returnFocus'};
+export function currentComposer(view: ViewState) {
+  return composerSource(view.composer, view.sessions, currentSession(view), view.instanceId);
+}
+export function sendContext(text: string, context: TurnContext | undefined, latest: ViewState, rendered: ViewState) {
+  const source = currentComposer(latest);
+  return checkedTurn(text, context, source, latest === rendered ? source : currentComposer(rendered));
+}
+export type Intent = {kind: 'send'; text: string; context?: TurnContext} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'} | {kind: 'returnFocus'};
 /** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
 export async function act(client: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
   const latest = client && scoped(client, client.getSnapshot());
@@ -79,7 +89,11 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
   if (!latest.pending && !rendered.pending) {
     if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
-    if (intent.kind === 'send' && session && latest.canSend === true && intent.text.trim()) return client.send(instance, session.id, intent.text.trim());
+    if (intent.kind === 'send' && session && latest.canSend === true && rendered.canSend === true && intent.text.trim()) {
+      const text = intent.text.trim();
+      const context = sendContext(text, intent.context, latest, rendered);
+      return context ? client.send(instance, session.id, text, context) : client.send(instance, session.id, text);
+    }
   }
   throw new Error('当前会话不允许此操作。');
 }

@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   build: {
-    target: 'es2022',
+    target: 'chrome90',
     // The host contract loads one stylesheet from the archive index.
     cssCodeSplit: false,
     rollupOptions: {

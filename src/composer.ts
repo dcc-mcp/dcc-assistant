@@ -1,0 +1,282 @@
+import type { Session } from './client.js';
+import {
+  expiredHandoff, findHandoff, handoffConflict, handoffIds, handoffTextError, hasHandoff,
+  sameHandoff, scopedHandoffs, type HandoffCapabilities, type HandoffChoice, type HandoffIds,
+} from './handoff.js';
+
+export interface ComposerSkill {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export interface ComposerCapabilities extends HandoffCapabilities {
+  attachmentBytes: number;
+  imageBytes: number;
+  skills: readonly ComposerSkill[];
+}
+
+export interface TurnAttachment {
+  name: string;
+  mimeType: string;
+  data: string;
+  encoding: 'text' | 'base64';
+}
+
+export interface TurnContext extends HandoffIds {
+  referenceSessionIds: readonly string[];
+  skillIds: readonly string[];
+  attachments: readonly TurnAttachment[];
+}
+
+export interface ComposerSource {
+  capabilities: ComposerCapabilities;
+  references: readonly Session[];
+}
+
+export function referenceOption(item: Session) {
+  return {id: item.id, label: item.title || item.id, detail: item.title ? item.id : undefined};
+}
+
+// Desktop's embedded broker accepts one scoped Skill, not the full CueMesh run options.
+export const maxReferences = 8;
+export const maxAttachments = 8;
+export const maxTextPreview = 3000;
+const maxMessageBytes = 16 * 1024;
+const utf8 = new TextEncoder();
+const images = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const textExtensions = ['txt', 'md', 'csv', 'json', 'xml', 'yaml', 'yml', 'toml', 'log', 'js', 'ts', 'py', 'rs', 'mel', 'usda', 'ma'];
+export const imageAccept = [...images].join(',');
+export const textAccept = ['text/*', ...textExtensions.map(ext => '.' + ext)].join(',');
+
+function uniqueItems<T extends {id: string}>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter(item => {
+    if (typeof item?.id !== 'string' || !item.id.trim() || seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
+export function composerCapabilities(caps: ComposerCapabilities | undefined, instanceId?: string): ComposerCapabilities | undefined {
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return;
+  const bytes = (limit: number) => Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
+  const skills = Array.isArray(caps.skills) ? uniqueItems<ComposerSkill>(caps.skills) : [];
+  return {
+    ...scopedHandoffs(caps, instanceId),
+    attachmentBytes: bytes(caps.attachmentBytes),
+    imageBytes: bytes(caps.imageBytes),
+    skills: skills.map(({id, label, detail}) => ({
+      id, label: typeof label === 'string' && label.trim() ? label.trim() : id,
+      ...(typeof detail === 'string' && {detail}),
+    })),
+  };
+}
+
+export function composerSource(caps: ComposerCapabilities | undefined, sessions: readonly Session[], current?: Session, instanceId?: string): ComposerSource | undefined {
+  if (!current) return;
+  const capabilities = composerCapabilities(caps, instanceId);
+  if (!capabilities) return;
+  return {
+    capabilities,
+    references: uniqueItems(sessions.filter(item => item.agent_id === current.agent_id && item.id !== current.id)),
+  };
+}
+
+export function isReferenceImage(file: File): boolean {
+  return images.has(file.type);
+}
+
+export function fileSizeLabel(bytes: number) {
+  if (bytes >= 1048576 && bytes % 1048576 === 0) return `${bytes / 1048576} MiB`;
+  if (bytes >= 1024 && bytes % 1024 === 0) return `${bytes / 1024} KiB`;
+  return `${bytes} B`;
+}
+
+function validFileName(name: string) {
+  return typeof name === 'string' && !!name && !/[\\/\p{Cc}]/u.test(name) && utf8.encode(name).length <= 255;
+}
+
+function fileError(file: File, files: readonly File[], caps: ComposerCapabilities) {
+  if (!validFileName(file.name)) {
+    return '文件名无效或超过 255 字节，请重命名后重试。';
+  }
+  const image = isReferenceImage(file);
+  if (file.type.startsWith('image/') && !image) return '参考图支持 PNG、JPEG 或 WebP。';
+  if (image && files.some(isReferenceImage)) return '每轮支持一张参考图。移除已有图片后可替换。';
+  if (!image && !isTextFile(file)) return '文件附件支持 UTF-8 文本、Markdown、CSV、JSON 和源代码。';
+  const limit = image ? caps.imageBytes : caps.attachmentBytes;
+  if (!Number.isSafeInteger(limit) || limit <= 0) return image ? '当前宿主不支持参考图。' : '当前宿主不支持文件附件。';
+  if (!file.size || file.size > limit) return `${image ? '参考图' : '文件'}不能为空，最大 ${fileSizeLabel(limit)}。`;
+}
+
+export function acceptFiles(
+  input: Iterable<File>,
+  existing: readonly File[],
+  caps: ComposerCapabilities,
+): { files: File[]; error?: string } {
+  const files = [...existing];
+  let error: string | undefined;
+  for (const file of input) {
+    if (files.length >= maxAttachments) {
+      error = `一轮最多添加 ${maxAttachments} 个附件。`;
+      break;
+    }
+    const problem = fileError(file, files, caps);
+    if (problem) error = problem;
+    else files.push(file);
+  }
+  return {files, error};
+}
+
+function isTextFile(file: File) {
+  return file.type.startsWith('text/') ||
+    ['application/json', 'application/xml', 'application/javascript'].includes(file.type) ||
+    textExtensions.some(ext => file.name.toLowerCase().endsWith('.' + ext));
+}
+
+export async function encodeAttachment(file: File): Promise<TurnAttachment> {
+  if (!isReferenceImage(file)) {
+    const text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
+    if (!text || text.includes('\0')) throw new Error('Invalid text attachment');
+    const data = Array.from(text.slice(0, maxTextPreview * 2)).slice(0, maxTextPreview).join('');
+    return {name: file.name, mimeType: 'text/plain', encoding: 'text', data};
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return {name: file.name, mimeType: file.type, encoding: 'base64', data: btoa(binary)};
+}
+
+export function clipboardFiles(data: DataTransfer): File[] {
+  // Some embedded Chromium hosts expose clipboard screenshots only through items.
+  if (data.files?.length) return Array.from(data.files);
+  return Array.from(data.items ?? []).flatMap(item => {
+    const file = item.kind === 'file' && item.getAsFile();
+    return file ? [file] : [];
+  });
+}
+
+export interface ComposerSelection extends HandoffIds {
+  files: readonly File[];
+  references: readonly string[];
+  skill?: string;
+}
+
+export function selectionError(source: ComposerSource | undefined, selection: ComposerSelection) {
+  const {files, references, skill} = selection;
+  if (hasHandoff(selection)) {
+    const choice = findHandoff(source?.capabilities, selection);
+    if (!choice) return expiredHandoff;
+    const issue = handoffConflict(choice.kind, references.length, skill ? 1 : 0, files.length, files.some(isReferenceImage));
+    if (issue) return issue;
+  } else if (!files.length && !references.length && !skill) return;
+  if (!source) return '宿主已停用本轮上下文，请移除已选项。';
+  if (skill && !source.capabilities.skills.some(item => item.id === skill)) return '所选 Skill 已不可用，请移除或重新选择。';
+  if (references.length > maxReferences || references.some(id => !source.references.some(item => item.id === id))) {
+    return '会话引用已失效或超过上限，请检查已选项。';
+  }
+  return acceptFiles(files, [], source.capabilities).error;
+}
+
+export class ComposerInputError extends Error {}
+
+function checkMessageSize(text: string, choice?: HandoffChoice) {
+  if (choice?.kind === 'target') {
+    const problem = handoffTextError(text);
+    if (problem) throw new ComposerInputError(problem);
+  } else if (utf8.encode(text.trim()).length > maxMessageBytes) {
+    throw new ComposerInputError('消息超过 16 KiB，请缩短后发送。');
+  }
+}
+
+function checkedAttachment({name, mimeType, encoding, data}: TurnAttachment,
+  caps: Pick<ComposerCapabilities, 'attachmentBytes' | 'imageBytes'>): TurnAttachment {
+  if (validFileName(name) && typeof data === 'string' && data) {
+    if (encoding === 'text' && mimeType === 'text/plain' && !data.includes('\0') &&
+        data.length <= maxTextPreview * 2 && Array.from(data).length <= maxTextPreview &&
+        utf8.encode(data).length <= caps.attachmentBytes) return {name, mimeType, encoding, data};
+    if (encoding === 'base64' && images.has(mimeType) && data.length % 4 === 0 &&
+        data.length <= Math.ceil(caps.imageBytes / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+      const bytes = data.length * 3 / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+      if (bytes <= caps.imageBytes) return {name, mimeType, encoding, data};
+    }
+  }
+  throw new ComposerInputError('附件无效或超过宿主限制，请重新选择。');
+}
+
+/** Repeat at both dispatch boundaries. Never serialize a display record or its provenance. */
+export function checkedTurn(text: string, context: TurnContext | undefined,
+  latest: ComposerSource | undefined, rendered: ComposerSource | undefined): TurnContext | undefined {
+  if (context === undefined) {
+    if (latest) checkMessageSize(text);
+    return;
+  }
+  if (!latest || !rendered) throw new ComposerInputError('宿主已停用本轮上下文，请移除已选项。');
+  const {attachments, skillIds, referenceSessionIds} = context;
+  if (!Array.isArray(attachments) || !Array.isArray(skillIds) || !Array.isArray(referenceSessionIds) ||
+      attachments.length > maxAttachments || skillIds.length > 1 || referenceSessionIds.length > maxReferences ||
+      new Set(referenceSessionIds).size !== referenceSessionIds.length ||
+      attachments.filter(item => item?.encoding === 'base64').length > 1) {
+    throw new ComposerInputError('本轮上下文无效，请重新选择。');
+  }
+  const current = findHandoff(latest.capabilities, context);
+  if (hasHandoff(context)) {
+    const previous = findHandoff(rendered.capabilities, context);
+    if (!current || !previous || !sameHandoff(previous, current)) throw new ComposerInputError(expiredHandoff);
+    const issue = handoffConflict(current.kind, referenceSessionIds.length, skillIds.length, attachments.length,
+      attachments.some(item => item?.encoding === 'base64'));
+    if (issue) throw new ComposerInputError(issue);
+  }
+  checkMessageSize(text, current);
+  for (const source of new Set([latest, rendered])) {
+    if (skillIds.some(id => !source.capabilities.skills.some(skill => skill.id === id))) {
+      throw new ComposerInputError('所选 Skill 已不可用，请移除或重新选择。');
+    }
+    if (referenceSessionIds.some(id => !source.references.some(item => item.id === id))) {
+      throw new ComposerInputError('会话引用已失效，请检查已选项。');
+    }
+  }
+  const limits = {
+    attachmentBytes: Math.min(rendered.capabilities.attachmentBytes, latest.capabilities.attachmentBytes),
+    imageBytes: Math.min(rendered.capabilities.imageBytes, latest.capabilities.imageBytes),
+  };
+  return {
+    attachments: attachments.map(item => checkedAttachment(item, limits)),
+    skillIds: [...skillIds], referenceSessionIds: [...referenceSessionIds], ...handoffIds(current),
+  };
+}
+
+export async function prepareTurn(
+  text: string,
+  selection: ComposerSelection,
+  getSource: () => ComposerSource | undefined,
+  selected?: HandoffChoice,
+): Promise<TurnContext | undefined> {
+  const initial = getSource();
+  const choice = selected ?? findHandoff(initial?.capabilities, selection);
+  if (hasHandoff(selection) && !choice) throw new ComposerInputError(expiredHandoff);
+  if (initial || choice) checkMessageSize(text, choice);
+  const {files, references, skill} = selection;
+  if (!files.length && !references.length && !skill && !choice) return;
+  const check = () => {
+    const source = getSource();
+    if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, selection))) {
+      throw new ComposerInputError(expiredHandoff);
+    }
+    const problem = selectionError(source, selection);
+    if (problem) throw new ComposerInputError(problem);
+  };
+  check();
+  let attachments: TurnAttachment[];
+  try {
+    attachments = await Promise.all(files.map(encodeAttachment));
+  } catch {
+    throw new ComposerInputError('无法读取附件。请检查文件是否可用，文本需为 UTF-8 编码。');
+  }
+  // File reads can outlive a capability refresh or a session change.
+  check();
+  return {attachments, referenceSessionIds: references, skillIds: skill ? [skill] : [], ...handoffIds(choice)};
+}

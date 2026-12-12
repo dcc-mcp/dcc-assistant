@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Circle, Moon, Sun } from 'lucide-react';
+import { Circle, Moon, Plus, Sun } from 'lucide-react';
 import { AgentWorkspace, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
-import { act, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
+import { act, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
 
 import { useConversationMode } from './conversation-mode.js';
+import { readingScales, useReadingScale } from './reading-scale.js';
+import { scenePrompt } from './scene-prompt.js';
 import { applyThemeInstant } from './viewport-input.js';
 import { HostFields } from './host-fields.js';
 import { composerBehavior, embeddedHost, HostHint, HostPanel } from './embedded-host.js';
@@ -35,6 +37,9 @@ export function Assistant({client, motionPreference}: {
   const view = useSyncExternalStore(watch, read, read);
   const session = currentSession(view);
   const embedded = embeddedHost(view.host);
+  const composer = useMemo(() => currentComposer(view), [view]);
+  const surface = embedded?.policy.id ?? (composer ? 'desktop' : undefined);
+  const [scale, chooseScale] = useReadingScale(surface);
   const notice = session && publicNotice(view.notice);
   const avatar = view.agent?.avatar;
   const custom = useMemo(() => avatar && publishedPictures([avatar])[0], [avatar]);
@@ -86,10 +91,15 @@ export function Assistant({client, motionPreference}: {
     finally { lock.current = false; setBusy(false); }
   };
   const enabled = !!session && view.canSend && !busy && !pending;
+  const locked = !view.connected || busy || !!view.pending;
+  const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   return <AgentWorkspace className="cm-workbench" preset={embedded ? 'dcc' : 'desktop'}
     surfaceProps={embedded?.root} layout={embedded?.layout ?? {historyPercent: 17, previewPercent: 18}}
-    toolbar={<>{!embedded && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}<label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode}
+    toolbar={<>{!embedded && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}
+      {surface && newChat && panel === 'conversation' && <button type="button" className="cm-icon cm-compact-new-chat"
+        aria-label="新对话" title="新对话" disabled={locked} onClick={newChat}><Plus size={17} /></button>}
+      <label className="cm-mode-picker"><span>对话模式</span><select aria-label="对话模式" value={mode}
       onChange={event => chooseMode(event.target.value)}><option value="simple">简洁</option><option value="coding">编码</option></select></label>{!embedded && <ThemeButton />}</>}
     notices={(notice || visibleError) && <div className="cm-notice-region" hidden={!(notice || visibleError)} tabIndex={0} aria-label="宿主消息">
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
@@ -98,24 +108,32 @@ export function Assistant({client, motionPreference}: {
     labels={{ history: '记录', conversation: '对话' }} resizeLabels={{ history: '调整会话侧栏宽度' }}
     selectedPanel={panel} onPanelChange={setPanel}
     history={<WorkspaceSidebar mainAgent={view.agent && {...view.agent, name: displayName}} avatar={portrait(56)} roleLabel={role.label} sessions={view.sessions} sessionId={session?.id}
-      locked={!view.connected || busy || !!view.pending}
+      locked={locked}
       onSession={id => void run({kind:'open',id}).catch(noop)}
-      onNew={view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined} />}>
-    <section className="cm-conversation" aria-label="主对话">
+      onNew={newChat} />}>
+    <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
       {embedded && <HostPanel host={embedded} onReturn={returnToHost} />}
       <header className="cm-chat-header">
         <div className="cm-conversation-identity" data-assistant-role={role.id} title={role.label}>{view.agent ? portrait(40, !!session) : <span className="dc-buddy" aria-hidden />}<div className="cm-chat-heading">
           <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
           {session && <p className="cm-identity-detail">{session.title || session.id}</p>}
         </div></div>
+        {surface && <label className="cm-icon cm-reading-scale" title={`对话字号 · ${scale}%`}>
+          <span aria-hidden="true">Aa</span>
+          <select aria-label="对话字号" value={scale} onChange={event => chooseScale(event.target.value)}>
+            {readingScales.map(size => <option key={size} value={size}>{size}%</option>)}
+          </select>
+        </label>}
         <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}</span>
       </header>
       {embedded && session && <HostFields host={view.host} />}
       <CueMeshThread mode={mode} key={scope} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
+        composer={composer}
+        emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
         composerBehavior={embedded && composerBehavior(embedded, enabled, returnToHost)}
         enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
-        canCancel={!!session && !settled && view.canCancel && !busy} onSend={text => run({kind:'send', text})}
+        canCancel={!!session && !settled && view.canCancel && !busy} onSend={(text, context) => run({kind:'send', text, context})}
         onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={embedded ? <HostHint host={embedded} /> : null}
         emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={portrait(72)} />
     </section>

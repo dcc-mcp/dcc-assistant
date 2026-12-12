@@ -1,4 +1,5 @@
-import { currentSession, offline, sameRun, scoped, type AssistantClient, type ViewState } from './client.js';
+import { currentSession, offline, sameRun, scoped, sendContext, type AssistantClient, type ViewState } from './client.js';
+import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
 
@@ -6,7 +7,7 @@ import { validRun } from './presentation.js';
 export type HostIntent =
   | {type: 'openSession'; sessionId: string}
   | {type: 'createSession'; agentId: string}
-  | {type: 'send'; sessionId: string; text: string}
+  | {type: 'send'; sessionId: string; text: string; context?: TurnContext}
   | {type: 'cancel'; sessionId: string; runKey: string};
 
 export interface HostTransport {
@@ -42,10 +43,26 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
   return {
     connected: true, instanceId: client.instanceId, host: {...appearance, id: surface},
     agent, sessions, sessionId: sessionId ?? undefined, messages, pending: pending ?? undefined,
+    composer: sessionId ? composerCapabilities(value.composer, client.instanceId) : undefined,
     notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,
     canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
     canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
   };
+}
+
+// Native polls return fresh JSON. Preserve the snapshot (and open picker) on an idle read.
+function sameData(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length &&
+    left.every((item, index) => sameData(item, right[index]));
+  if (Array.isArray(right)) return false;
+  if (left instanceof Date || right instanceof Date) {
+    return left instanceof Date && right instanceof Date && left.getTime() === right.getTime();
+  }
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameData(a[key], b[key]));
 }
 
 /** Only explicit native bindings can create this client. Keep reads serialized with mutations. */
@@ -62,7 +79,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
-    if (closed || next === snapshot) return;
+    if (closed || sameData(next, snapshot)) return;
     snapshot = next;
     for (const notify of listeners) notify();
   };
@@ -108,9 +125,14 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
           ? snapshot.canCreate && intent.agentId === agent.id
           : intent.type === 'openSession'
             ? snapshot.sessions.some(s => s.id === intent.sessionId && s.agent_id === agent.id)
-            : snapshot.canSend && session?.id === intent.sessionId && !!intent.text.trim() && intent.text.length <= 32768);
+            : rendered.canSend && snapshot.canSend && session?.id === intent.sessionId && !!intent.text.trim() && intent.text.length <= 32768);
       if (!allowed) throw new Error('Host operation unavailable');
-      try { await bridge.dispatch(intent); }
+      let outgoing = intent;
+      if (intent.type === 'send') {
+        const context = sendContext(intent.text, intent.context, snapshot, rendered);
+        if (context) outgoing = {...intent, context};
+      }
+      try { await bridge.dispatch(outgoing); }
       finally { await refresh(); }
     } finally {
       writing = false;
@@ -131,7 +153,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     },
     openSession: (id, sessionId) => dispatch(id, {type:'openSession', sessionId}),
     createSession: (id, agentId) => dispatch(id, {type:'createSession', agentId}),
-    send: (id, sessionId, text) => dispatch(id, {type:'send', sessionId, text}),
+    send: (id, sessionId, text, context) => dispatch(id, context === undefined
+      ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}),
     cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
   };
   if (typeof bridge.returnHostFocus === 'function') {
