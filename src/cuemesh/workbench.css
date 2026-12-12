@@ -121,6 +121,22 @@
 .cm-composer-chip > small { flex: none; color: var(--cm-muted); white-space: nowrap; }
 .cm-composer-chip > img { flex: none; width: 2rem; height: 2rem; object-fit: cover; border-radius: .24rem; }
 .cm-composer-chip button { display: grid; place-items: center; flex: none; color: var(--cm-muted); padding: .22rem; }
+.cm-composer-add-menu .cm-handoff-option > span,
+.cm-workbench .av-agent-mention-option[title] .av-agent-mention-title > span,
+.cm-workbench .cm-handoff-chip > span {
+  white-space: normal; overflow-wrap: anywhere;
+}
+.cm-workbench .av-agent-mention-heading small, .cm-handoff-info {
+  display: block; font-size: .71rem; font-weight: 400; line-height: 1.5;
+  color: var(--cm-muted); overflow-wrap: anywhere;
+}
+.cm-handoff-info { margin: .2rem .45rem; }
+.cm-handoff-info summary { color: var(--cm-text); cursor: pointer; }
+.cm-handoff-send { font-size: .72rem; white-space: nowrap; }
+.cm-workbench .av-agent-mention-option[title] small, .cm-handoff-option small {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; white-space: normal;
+}
 .cm-composer-error { margin: .2rem .45rem; color: #e7a7a4; font-size: .76rem; overflow-wrap: anywhere; }
 .cm-workbench button, .cm-workbench select { cursor: pointer; }
 .cm-workbench :disabled { cursor: default; opacity: .48; }

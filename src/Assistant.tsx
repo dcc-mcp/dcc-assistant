@@ -17,7 +17,7 @@ export function Assistant({client, surface}: {client?: AssistantClient; surface?
   const read = useCallback(() => client ? scoped(client, client.getSnapshot()) : offline(), [client]);
   const view = useSyncExternalStore(watch, read, read);
   const session = currentSession(view);
-  const composer = composerSource(view.composer, view.sessions, session);
+  const composer = composerSource(view.composer, view.sessions, session, view.instanceId);
   const presentation = hostPresentation(surface, composer?.capabilities.skills);
   const name = view.agent?.name && view.agent.name !== 'DCC Assistant' ? view.agent.name : presentation.name;
   const sceneAction = presentation.sceneAction;

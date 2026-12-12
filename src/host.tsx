@@ -8,6 +8,8 @@ export type { AssistantClient, ViewState, Agent, Session, Message } from './clie
 export type { AssistantHostTransport, HostIntent } from './host-client.js';
 export type { PublicDetail, HostNotice, ConversationMode } from './presentation.js';
 export type { AssistantSurface } from './host-presentation.js';
+export type { ComposerCapabilities, TurnContext } from './composer.js';
+export type { HandoffInstance, HandoffTarget, IncomingHandoff, HandoffReceipt } from './handoff.js';
 
 const mounts = new WeakMap<Element, { close: () => void; connected: boolean }>();
 

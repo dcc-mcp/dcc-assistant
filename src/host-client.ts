@@ -1,5 +1,6 @@
-import {offline, scoped, type AssistantClient, type ViewState} from './client.js';
-import type { TurnContext } from './composer.js';
+import {currentSession, offline, scoped, type AssistantClient, type ViewState} from './client.js';
+import { checkHandoffTurn, type TurnContext } from './composer.js';
+import { hasHandoff } from './handoff.js';
 
 export type HostIntent =
   | {type: 'openSession'; sessionId: string}
@@ -68,6 +69,13 @@ export function createHostClient(instanceId: string, transport: AssistantHostTra
   const dispatch = async (target: string, intent: HostIntent) => {
     if (disposed || pending || target !== instanceId || !view.connected) {
       throw new Error('会话连接已更改，请重试。');
+    }
+    if (intent.type === 'send' && intent.context && hasHandoff(intent.context)) {
+      if (currentSession(view)?.id !== intent.sessionId || view.canSend !== true || view.pending || !intent.text.trim()) {
+        throw new Error('当前会话不可发送。');
+      }
+      const context = checkHandoffTurn(intent.text, intent.context, instanceId, view.composer, view.composer);
+      intent = {...intent, context};
     }
     pending = true;
     clearTimeout(timer);

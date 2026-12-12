@@ -1,4 +1,8 @@
 import type { Session } from './client.js';
+import {
+  expiredHandoff, findHandoff, handoffConflict, handoffIds, handoffTextError, hasHandoff,
+  sameHandoff, scopedHandoffs, type HandoffCapabilities, type HandoffChoice, type HandoffIds,
+} from './handoff.js';
 
 export interface ComposerSkill {
   id: string;
@@ -6,7 +10,7 @@ export interface ComposerSkill {
   detail?: string;
 }
 
-export interface ComposerCapabilities {
+export interface ComposerCapabilities extends HandoffCapabilities {
   attachmentBytes: number;
   imageBytes: number;
   skills: readonly ComposerSkill[];
@@ -19,7 +23,7 @@ export interface TurnAttachment {
   encoding: 'text' | 'base64';
 }
 
-export interface TurnContext {
+export interface TurnContext extends HandoffIds {
   referenceSessionIds: readonly string[];
   skillIds: readonly string[];
   attachments: readonly TurnAttachment[];
@@ -52,11 +56,12 @@ function uniqueItems<T extends {id: string}>(items: readonly T[]): T[] {
   });
 }
 
-export function composerSource(caps: ComposerCapabilities | undefined, sessions: readonly Session[], current?: Session): ComposerSource | undefined {
+export function composerSource(caps: ComposerCapabilities | undefined, sessions: readonly Session[], current?: Session, instanceId?: string): ComposerSource | undefined {
   if (!current || !caps) return;
   const bytes = (limit: number) => Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
   return {
     capabilities: {
+      ...scopedHandoffs(caps, instanceId),
       attachmentBytes: bytes(caps.attachmentBytes),
       imageBytes: bytes(caps.imageBytes),
       skills: uniqueItems(caps.skills ?? []).map(skill => ({...skill, label: skill.label?.trim() || skill.id})),
@@ -137,7 +142,7 @@ export function clipboardFiles(data: DataTransfer): File[] {
   });
 }
 
-export interface ComposerSelection {
+export interface ComposerSelection extends HandoffIds {
   files: readonly File[];
   references: readonly string[];
   skill?: string;
@@ -145,7 +150,12 @@ export interface ComposerSelection {
 
 export function selectionError(source: ComposerSource | undefined, selection: ComposerSelection) {
   const {files, references, skill} = selection;
-  if (!files.length && !references.length && !skill) return;
+  if (hasHandoff(selection)) {
+    const choice = findHandoff(source?.capabilities, selection);
+    if (!choice) return expiredHandoff;
+    const issue = handoffConflict(choice.kind, references.length, skill ? 1 : 0, files.length, files.some(isReferenceImage));
+    if (issue) return issue;
+  } else if (!files.length && !references.length && !skill) return;
   if (!source) return '宿主已停用本轮上下文，请移除已选项。';
   if (skill && !source.capabilities.skills.some(item => item.id === skill)) return '所选 Skill 已不可用，请移除或重新选择。';
   if (references.length > maxReferences || references.some(id => !source.references.some(item => item.id === id))) {
@@ -156,18 +166,49 @@ export function selectionError(source: ComposerSource | undefined, selection: Co
 
 export class ComposerInputError extends Error {}
 
+/** Revalidate the capability and forward only turn fields, never snapshot provenance. */
+export function checkHandoffTurn(
+  text: string, context: TurnContext, instanceId: string,
+  caps: ComposerCapabilities | undefined, rendered: ComposerCapabilities | undefined,
+): TurnContext {
+  if (!hasHandoff(context)) return context;
+  const current = findHandoff(scopedHandoffs(caps, instanceId), context);
+  const previous = rendered === caps ? current : findHandoff(scopedHandoffs(rendered, instanceId), context);
+  if (!current || !previous || !sameHandoff(previous, current)) throw new ComposerInputError(expiredHandoff);
+  const {attachments, skillIds, referenceSessionIds} = context;
+  const issue = handoffConflict(current.kind, referenceSessionIds.length, skillIds.length, attachments.length,
+    attachments.some(item => item.mimeType.startsWith('image/') || item.encoding === 'base64'))
+    ?? (current.kind === 'target' ? handoffTextError(text) : undefined);
+  if (issue) throw new ComposerInputError(issue);
+  if (skillIds.length > 1 || skillIds.some(id => !caps?.skills?.some(skill => skill.id === id))) {
+    throw new ComposerInputError('所选 Skill 已不可用，请移除或重新选择。');
+  }
+  return {attachments, skillIds, referenceSessionIds, ...handoffIds(current)};
+}
+
 export async function prepareTurn(
   text: string,
   selection: ComposerSelection,
   getSource: () => ComposerSource | undefined,
+  selected?: HandoffChoice,
 ): Promise<TurnContext | undefined> {
-  if (getSource() && new TextEncoder().encode(text.trim()).length > 16 * 1024) {
+  const initial = getSource();
+  const choice = selected ?? findHandoff(initial?.capabilities, selection);
+  if (hasHandoff(selection) && !choice) throw new ComposerInputError(expiredHandoff);
+  if (choice?.kind === 'target') {
+    const problem = handoffTextError(text);
+    if (problem) throw new ComposerInputError(problem);
+  } else if (initial && new TextEncoder().encode(text.trim()).length > 16 * 1024) {
     throw new ComposerInputError('消息超过 16 KiB，请缩短后发送。');
   }
   const {files, references, skill} = selection;
-  if (!files.length && !references.length && !skill) return;
+  if (!files.length && !references.length && !skill && !choice) return;
   const check = () => {
-    const problem = selectionError(getSource(), selection);
+    const source = getSource();
+    if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, selection))) {
+      throw new ComposerInputError(expiredHandoff);
+    }
+    const problem = selectionError(source, selection);
     if (problem) throw new ComposerInputError(problem);
   };
   check();
@@ -179,5 +220,5 @@ export async function prepareTurn(
   }
   // File reads can outlive a capability refresh or a session change.
   check();
-  return {attachments, referenceSessionIds: references, skillIds: skill ? [skill] : []};
+  return {attachments, referenceSessionIds: references, skillIds: skill ? [skill] : [], ...handoffIds(choice)};
 }

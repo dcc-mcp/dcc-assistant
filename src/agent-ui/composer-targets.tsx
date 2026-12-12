@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps, type RefObject } from "react";
+import { Fragment, useMemo, type ComponentProps, type RefObject } from "react";
 import { ComposerPrimitive, unstable_useTriggerPopoverRootContext, useAui, type TriggerMatcher } from "@assistant-ui/react";
 
 export interface AgentTarget {
@@ -7,6 +7,9 @@ export interface AgentTarget {
   badge?: string;
   detail?: string;
   keywords?: readonly string[];
+  group?: string;
+  groupHint?: string;
+  title?: string;
 }
 
 export interface AgentComposerTargets {
@@ -50,6 +53,11 @@ export function ComposerSkillSelections({ items, selectedIds, disabled, onRemove
 }
 
 type TriggerAdapter = NonNullable<ComponentProps<typeof ComposerPrimitive.TriggerPopover>["adapter"]>;
+
+// Some embedded Chromium versions report the IME confirmation as key code 229.
+export function composingKey(event: Pick<KeyboardEvent, "isComposing" | "keyCode">) {
+  return event.isComposing || event.keyCode === 229;
+}
 
 export const matchTarget: TriggerMatcher = (text, _trigger, cursor) => {
   const before = text.slice(0, cursor);
@@ -115,19 +123,25 @@ export function ComposerTarget({ items, selectedId, onSelect, clearLabel, unavai
   </div>;
 }
 
+export function matchingTargets(items: readonly AgentTarget[], query: string) {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+  const counts = new Map<string | undefined, number>();
+  return items.filter(({ id, label, badge, detail, keywords, group }) => {
+    const haystack = [id, label, badge, detail, group, ...(keywords ?? [])].join(" ").toLocaleLowerCase();
+    if (!words.every((word) => haystack.includes(word))) return false;
+    const count = counts.get(group) ?? 0;
+    counts.set(group, count + 1);
+    return count < (group ? 16 : 12);
+  });
+}
+
 export function ComposerTargetMenu({ items, onSelect, label, emptyLabel }: AgentComposerTargets) {
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const adapter = useMemo<TriggerAdapter>(() => ({
     categories: () => [],
     categoryItems: () => [],
     search(query) {
-      const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-      return items
-        .filter(({ id, label, badge, detail, keywords }) => {
-          const haystack = [id, label, badge, detail, ...(keywords ?? [])].join(" ").toLocaleLowerCase();
-          return words.every((word) => haystack.includes(word));
-        })
-        .slice(0, 12)
+      return matchingTargets(items, query)
         .map(({ id, label, detail }) => ({ id, type: "target", label, description: detail }));
     },
   }), [items]);
@@ -137,15 +151,25 @@ export function ComposerTargetMenu({ items, onSelect, label, emptyLabel }: Agent
     <ComposerPrimitive.TriggerPopover.Action removeOnExecute onExecute={(item) => onSelect(item.id)} />
     <ComposerPrimitive.TriggerPopoverItems>
       {(matches) => <>
-        <div className="av-agent-mention-heading" aria-hidden="true">{label ?? "Choose a target"}</div>
-        {matches.length ? matches.map((item) => <ComposerPrimitive.TriggerPopoverItem item={item} key={item.id}
-          className="av-agent-mention-option" onMouseDown={(event) => event.preventDefault()}>
-          <div className="av-agent-mention-title">
-            <span title={item.label}>{item.label}</span>
-            {byId.get(item.id)?.badge && <span className="av-agent-target-badge">{byId.get(item.id)?.badge}</span>}
-          </div>
-          {item.description && <small>{item.description}</small>}
-        </ComposerPrimitive.TriggerPopoverItem>)
+        {matches.length ? matches.map((item, index) => {
+          const option = byId.get(item.id);
+          const start = !index || byId.get(matches[index - 1].id)?.group !== option?.group;
+          return <Fragment key={item.id}>
+            {start && <div className="av-agent-mention-heading">
+              {option?.group ?? label ?? "Choose a target"}
+              {option?.groupHint && <small>{option.groupHint}</small>}
+            </div>}
+            <ComposerPrimitive.TriggerPopoverItem item={item} title={option?.title}
+              aria-label={option?.group ? [option.group, item.label, item.description].filter(Boolean).join(" · ") : undefined}
+              className="av-agent-mention-option" onMouseDown={(event) => event.preventDefault()}>
+              <div className="av-agent-mention-title">
+                <span title={option?.title ?? item.label}>{item.label}</span>
+                {option?.badge && <span className="av-agent-target-badge">{option.badge}</span>}
+              </div>
+              {item.description && <small>{item.description}</small>}
+            </ComposerPrimitive.TriggerPopoverItem>
+          </Fragment>;
+        })
         : <p className="av-agent-mention-empty" role="status">{emptyLabel ?? "No matching targets"}</p>}
       </>}
     </ComposerPrimitive.TriggerPopoverItems>

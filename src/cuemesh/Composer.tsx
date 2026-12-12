@@ -1,26 +1,46 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
   acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
-  maxAttachments, maxReferences, maxTextPreview, prepareTurn, referenceOption, selectionError, textAccept,
+  maxAttachments, maxReferences, maxTextPreview, prepareTurn, selectionError, textAccept,
   type ComposerSource, type TurnContext,
 } from '../composer.js';
+import {
+  expiredHandoff, findHandoff, handoffConflict, handoffIds, incomingScope, sameHandoff, targetScope,
+  type HandoffChoice, type HandoffReceipt,
+} from '../handoff.js';
+import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
+import { composingKey } from '../agent-ui/composer-targets.js';
 
 export function useComposerContext(source: ComposerSource | undefined) {
   const [files, setFiles] = useState<File[]>([]);
   const [references, setReferences] = useState<string[]>([]);
   const [skill, setSkill] = useState<string>();
+  const [choice, setChoice] = useState<HandoffChoice>();
+  const [expired, setExpired] = useState(false);
+  const [delivery, setDelivery] = useState<{label: string; previousId?: string}>();
+  const receiptId = source?.capabilities.lastHandoff?.id;
+  useEffect(() => {
+    if (delivery && receiptId && receiptId !== delivery.previousId) setDelivery(undefined);
+  }, [delivery, receiptId]);
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const current = useRef(source);
   useLayoutEffect(() => {
     current.current = source;
+    // Once withdrawn, a selection must be explicitly replaced or removed.
+    if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, handoffIds(choice)))) setExpired(true);
     return () => { current.current = undefined; };
-  }, [source]);
+  }, [source, choice]);
 
   function add(incoming: FileList | File[]) {
     if (!source || sending || !incoming.length) return;
+    const conflict = choice && handoffConflict(choice.kind, 0, 0, incoming.length, Array.from(incoming).some(isReferenceImage));
+    if (conflict) {
+      setError(conflict);
+      return;
+    }
     const result = acceptFiles(incoming, files, source.capabilities);
     setFiles(result.files);
     setError(result.error);
@@ -37,28 +57,55 @@ export function useComposerContext(source: ComposerSource | undefined) {
     add(event.dataTransfer.files);
   }
 
-  function selectReference(id?: string) {
-    if (!id || !source?.references.some(item => item.id === id)) return;
-    setReferences(ids => ids.length >= maxReferences || ids.includes(id) ? ids : [...ids, id]);
+  function removeHandoff() {
+    setChoice(undefined);
+    setExpired(false);
+    setError(undefined);
+  }
+
+  function selectMention(option?: MentionOption) {
+    if (sending) return;
+    if (!option || option.blocked) {
+      // A keyboard action can race a new snapshot after its @ text was removed.
+      setExpired(true);
+      return;
+    }
+    setError(undefined);
+    const next = option.choice;
+    if (next.kind === 'reference') {
+      setReferences(ids => option.selected ? ids.filter(id => id !== next.id)
+        : ids.length >= maxReferences || ids.includes(next.id) ? ids : [...ids, next.id]);
+    } else if (option.selected) removeHandoff();
+    else {
+      setChoice(next);
+      setExpired(false);
+    }
   }
 
   function selectSkill(id: string) {
-    if (source?.capabilities.skills.some(item => item.id === id)) setSkill(id);
+    if (choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) setSkill(id);
   }
 
-  const issue = selectionError(source, {files, references, skill});
+  const selection = {files, references, skill, ...handoffIds(choice)};
+  const issue = expired ? expiredHandoff : selectionError(source, selection);
 
   async function send(text: string, submit: (text: string, ctx?: TurnContext) => Promise<void>, requestedSkill = skill) {
     setError(undefined);
     setSending(true);
     try {
-      const context = await prepareTurn(text, {files, references, skill: requestedSkill}, () => current.current);
+      if (issue) throw new ComposerInputError(issue);
+      const context = await prepareTurn(text, {...selection, skill: requestedSkill}, () => current.current, choice);
       await submit(text, context);
+      if (choice?.kind === 'target') {
+        setDelivery({label: choiceLabel(choice), previousId: receiptId});
+      }
+      removeHandoff();
       setFiles([]);
       setReferences([]);
       setSkill(undefined);
     } catch (cause) {
-      setError(cause instanceof ComposerInputError ? cause.message : '未能发送。请检查会话连接后重试。');
+      setError(cause instanceof ComposerInputError ? cause.message : choice?.kind === 'target'
+        ? '未确认投递。请核对目标和最近的交接回执后重试。' : '未能发送。请检查会话连接后重试。');
       throw cause;
     } finally {
       setSending(false);
@@ -66,7 +113,8 @@ export function useComposerContext(source: ComposerSource | undefined) {
   }
 
   return {
-    add, onPaste, onDrop, selectReference, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
+    add, onPaste, onDrop, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
+    choice, expired, delivery, removeHandoff,
     removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
     removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },
     removeSkill: () => { setSkill(undefined); setError(undefined); },
@@ -87,14 +135,33 @@ function Thumbnail({file}: {file: File}) {
 
 type ComposerProps = {source?: ComposerSource; draft: Draft; disabled: boolean};
 
+export function HandoffResult({receipt, delivery}: {receipt?: HandoffReceipt; delivery?: Draft['delivery']}) {
+  if (delivery && (!receipt || receipt.id === delivery.previousId)) {
+    return <p className="cm-handoff-info" role="status">目标为 {delivery.label}，等待交接回执。</p>;
+  }
+  if (!receipt) return null;
+  return <details className="cm-handoff-info">
+    <summary><span role="status">最近交接已投递给 {receipt.label}</span></summary>
+    <div>{receipt.detail}</div>
+    <div>对方可按权限主动引用只读摘要和本轮说明，投递不会自动运行工具。</div>
+  </details>;
+}
+
 export function ComposerSelections({source, draft, disabled}: ComposerProps) {
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     if (draft.error) alert.current?.scrollIntoView({block: 'nearest'});
   }, [draft.error]);
+  const choice = draft.choice;
   return <>
-    {(draft.files.length > 0 || draft.references.length > 0) &&
+    {(draft.files.length > 0 || draft.references.length > 0 || choice || draft.expired) &&
       <div className="cm-composer-selections" aria-label="本轮附件与引用">
+        {(choice || draft.expired) && <span className="cm-composer-chip cm-handoff-chip">
+          <span title={choice && (choice.kind === 'target' ? choice.item.instanceId : choice.item.source.instanceId)}>
+            {choice ? (choice.kind === 'target' ? '发给 ' : '引用交接摘要 · ') + choiceLabel(choice) : '交接已失效'}
+          </span>
+          <button type="button" aria-label="移除交接" disabled={disabled} onClick={draft.removeHandoff}><X size={13} /></button>
+        </span>}
         {draft.files.map((file, index) =>
           <span className="cm-composer-chip" key={index}>
             {isReferenceImage(file) && <Thumbnail file={file} />}
@@ -111,6 +178,11 @@ export function ComposerSelections({source, draft, disabled}: ComposerProps) {
         })}
       </div>}
     {draft.error && <p className="cm-composer-error" ref={alert} role="alert">{draft.error}</p>}
+    {choice && !draft.expired && <div className="cm-handoff-info" role="status">
+      {choice.kind === 'handoff' && choice.item.detail && <div>{choice.item.detail}</div>}
+      {choice.kind === 'target' ? targetScope : incomingScope}
+    </div>}
+    <HandoffResult receipt={source?.capabilities.lastHandoff} delivery={draft.delivery} />
   </>;
 }
 
@@ -121,27 +193,36 @@ type MenuProps = ComposerProps & {source: ComposerSource};
 export function ComposerPicker({menu, source, draft, disabled, finish}: MenuProps & {
   menu: 'references' | 'skills'; finish: () => void;
 }) {
-  const references = menu === 'references';
-  const items = references ? source.references.map(referenceOption) : source.capabilities.skills;
-  const full = references && draft.references.length >= maxReferences;
-
-  function toggle(id: string, selected: boolean) {
-    if (references) {
-      if (selected) draft.removeReference(id);
-      else draft.selectReference(id);
-    } else if (selected) draft.removeSkill();
-    else draft.selectSkill(id);
-    finish();
+  if (menu === 'references') {
+    const options = mentionOptions(source, draft);
+    return <>
+      {source.references.length > 0 && <p>引用会话 · 最近两条消息 · 已选 {draft.references.length}/{maxReferences}</p>}
+      {options.map((item, index) => <Fragment key={item.id}>
+        {item.groupHint && options[index - 1]?.group !== item.group &&
+          <p><strong>{item.group}</strong><small>{item.blocked || item.groupHint}</small></p>}
+        <button type="button" aria-pressed={item.selected} disabled={disabled || !!item.blocked}
+          className={item.groupHint ? 'cm-handoff-option' : undefined}
+          title={item.blocked ?? item.title}
+          onClick={() => { draft.selectMention(item); finish(); }}>
+          <span title={item.blocked ?? item.title ?? item.label}>{item.label}
+            {item.detail && <small>{item.detail}</small>}
+          </span>
+          {item.selected && <Check size={14} />}
+        </button>
+      </Fragment>)}
+    </>;
   }
 
   return <>
-    <p>{references
-      ? `引用最近两条消息 · 已选 ${draft.references.length}/${maxReferences}`
-      : '本轮可选一个 Skill，不会授予工具权限。'}</p>
-    {items.map(item => {
-      const selected = references ? draft.references.includes(item.id) : draft.skill === item.id;
+    <p>本轮可选一个 Skill，不会授予工具权限。</p>
+    {source.capabilities.skills.map(item => {
+      const selected = draft.skill === item.id;
       return <button type="button" key={item.id} aria-pressed={selected}
-        disabled={disabled || (full && !selected)} onClick={() => toggle(item.id, selected)}>
+        disabled={disabled || draft.choice?.kind === 'target'} onClick={() => {
+          if (selected) draft.removeSkill();
+          else draft.selectSkill(item.id);
+          finish();
+        }}>
         <span title={item.label}>{item.label}{item.detail && <small>{item.detail}</small>}</span>
         {selected && <Check size={14} />}
       </button>;
@@ -160,14 +241,17 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   const [menu, setMenu] = useState<Menu>();
   const {attachmentBytes, imageBytes, skills} = source.capabilities;
   const full = draft.files.length >= maxAttachments;
-  const fileDisabled = disabled || full || !attachmentBytes;
-  const imageDisabled = disabled || full || !imageBytes || draft.files.some(isReferenceImage);
-  const referenceDisabled = disabled || !source.references.length;
-  const skillDisabled = disabled || !skills.length;
-  const imageHint = !imageBytes ? '宿主不支持参考图' : full ? '附件已满'
+  const outgoing = draft.choice?.kind === 'target';
+  const exchanges = hasExchanges(source);
+  const referenceLabel = exchanges ? '引用会话或交接' : '引用会话';
+  const fileDisabled = disabled || full || !attachmentBytes || outgoing;
+  const imageDisabled = disabled || full || !imageBytes || !!draft.choice || draft.files.some(isReferenceImage);
+  const referenceDisabled = disabled || (!source.references.length && !exchanges);
+  const skillDisabled = disabled || !skills.length || outgoing;
+  const imageHint = draft.choice ? '交接不能搭配参考图' : !imageBytes ? '宿主不支持参考图' : full ? '附件已满'
     : draft.files.some(isReferenceImage) ? '每轮仅一张，请先移除已有参考图'
     : `PNG、JPEG 或 WebP · 最大 ${fileSizeLabel(imageBytes)} · Ctrl+V`;
-  const fileHint = !attachmentBytes ? '宿主不支持文件附件' : full ? '附件已满'
+  const fileHint = outgoing ? '投递交接不能搭配文件' : !attachmentBytes ? '宿主不支持文件附件' : full ? '附件已满'
     : `UTF-8 · 最大 ${fileSizeLabel(attachmentBytes)} · 最多取 ${maxTextPreview} 个字符`;
   const skillLabel = skills.find(item => item.id === draft.skill)?.label;
 
@@ -216,6 +300,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   }
 
   return <div className="cm-composer-add" ref={root} onKeyDown={event => {
+    if (composingKey(event.nativeEvent)) return;
     if (menu && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -225,11 +310,11 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   }}>
     <button type="button" className="av-agent-mention-button" aria-label="添加附件、引用或 Skill" title="添加到本轮"
       disabled={disabled} {...trigger('add')}><Plus size={17} /></button>
-    <button type="button" className="av-agent-mention-button" aria-label="引用会话"
-      title={source.references.length ? '引用会话 (@)' : '没有其他可引用的会话'}
+    <button type="button" className="av-agent-mention-button" aria-label={referenceLabel}
+      title={exchanges || source.references.length ? referenceLabel + ' (@)' : '没有其他可引用的会话'}
       disabled={referenceDisabled} {...trigger('references')}>@</button>
     <button type="button" className="av-agent-mention-button cm-skill-trigger" aria-label="选择本轮 Skill"
-      title={skillLabel || (skills.length ? '选择本轮 Skill ($)' : '宿主未提供 Skill')}
+      title={outgoing ? '投递交接不能搭配 Skill' : skillLabel || (skills.length ? '选择本轮 Skill ($)' : '宿主未提供 Skill')}
       disabled={skillDisabled} {...trigger('skills')}>
       <span>$</span><span className="cm-skill-label">Skills</span>
       {skillLabel && <span className="cm-skill-summary">{skillLabel}</span>}
@@ -251,6 +336,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     }} />
     {menu && <div className="cm-composer-add-menu" id={menuId} key={menu} tabIndex={-1} ref={popup}
       onKeyDown={event => {
+        if (composingKey(event.nativeEvent)) return;
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         event.preventDefault();
         const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
@@ -259,7 +345,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
         const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1;
         choices[next % choices.length]?.focus();
       }}
-      role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : '引用会话'}>
+      role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
           <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
@@ -268,7 +354,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
           <ImagePlus size={15} /><span>上传参考图<small>{imageHint}</small></span>
         </button>
         <button type="button" disabled={referenceDisabled} onClick={() => setMenu('references')}>
-          @ <span>{source.references.length ? '引用会话' : '没有可引用的其他会话'}</span>
+          @ <span>{exchanges || source.references.length ? referenceLabel : '没有可引用的其他会话'}</span>
         </button>
         <button type="button" disabled={skillDisabled} onClick={() => setMenu('skills')}>
           $ <span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}</span>

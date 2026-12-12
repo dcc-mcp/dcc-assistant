@@ -4,7 +4,8 @@ import { AgentThread, type AgentPendingTurn } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets, AgentTarget } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
 import type { ConversationMode } from '../presentation.js';
-import { maxReferences, referenceOption, type ComposerSource, type TurnContext } from '../composer.js';
+import { maxReferences, type ComposerSource, type TurnContext } from '../composer.js';
+import { choiceLabel, hasExchanges, mentionOptions } from '../mentions.js';
 import { ComposerAddMenu, ComposerSelections, useComposerContext } from './Composer.js';
 type ChatDraft = { prompt: string };
 
@@ -30,11 +31,14 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
 
 // assistant-ui resets the keyboard highlight when the adapter's list changes.
 // A background snapshot with the same options must leave the selection alone.
-function usePickerItems(items: readonly Pick<AgentTarget, 'id' | 'label' | 'detail'>[]) {
+function usePickerItems(items: readonly AgentTarget[]) {
   const [previous, setPrevious] = useState(items);
   if (previous.length === items.length && items.every((item, index) => {
     const last = previous[index];
-    return item.id === last.id && item.label === last.label && item.detail === last.detail;
+    return item.id === last.id && item.label === last.label && item.detail === last.detail
+      && item.group === last.group && item.title === last.title && item.groupHint === last.groupHint
+      && item.keywords?.length === last.keywords?.length
+      && !item.keywords?.some((word, i) => word !== last.keywords?.[i]);
   })) return previous;
   setPrevious(items);
   return items;
@@ -66,17 +70,19 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
   const disabled = !(inputEnabled ?? enabled) || context.sending;
   const canSubmit = enabled && !context.sending && !context.issue;
   const referencesFull = context.references.length >= maxReferences;
-  const referenceItems = usePickerItems(referencesFull ? [] : composer?.references
-    .filter(item => !context.references.includes(item.id))
-    .map(referenceOption) ?? []);
+  const outgoing = context.choice?.kind === 'target' ? context.choice : undefined;
+  const exchanges = composer && hasExchanges(composer);
+  const options = composer ? mentionOptions(composer, context) : [];
+  const referenceItems = usePickerItems(options.filter(option => !option.selected && !option.blocked));
   const skillItems = usePickerItems(composer?.capabilities.skills ?? []);
   const selectedIds = useMemo(() => context.skill ? [context.skill] : [], [context.skill]);
-  const targets = composer && composer.references.length ? {
+  const targets = composer && (options.length || context.choice) ? {
     items: referenceItems,
     showButton: false,
-    label: '引用会话',
-    emptyLabel: referencesFull ? '已达到本轮会话引用上限' : '没有匹配的可引用会话',
-    onSelect: context.selectReference,
+    label: exchanges ? '引用会话或交接' : '引用会话',
+    emptyLabel: referencesFull ? '已达到本轮会话引用上限' : options.length && !referenceItems.length
+      ? '请先移除互斥的已选项。' : exchanges ? '没有匹配的会话、实例或交接' : '没有匹配的可引用会话',
+    onSelect: (id?: string) => context.selectMention(options.find(option => option.id === id)),
   } : hostTargets;
   const skills = skillItems.length || context.skill ? {
     items: skillItems,
@@ -88,10 +94,10 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
     maxSelections: 1,
     onSelect: context.selectSkill,
     onRemove: context.removeSkill,
-    disabled,
+    disabled: disabled || !!outgoing,
   } : hostSkills;
-  const placeholder = composer
-    ? ['描述任务', targets && '@ 引用会话', !!skillItems.length && '$ 选 Skill'].filter(Boolean).join('，') + '…'
+  const placeholder = outgoing ? '填写交接说明（最多 2048 字节）…' : composer
+    ? ['描述任务', targets && (exchanges ? '@ 引用或交接' : '@ 引用会话'), !!skillItems.length && '$ 选 Skill'].filter(Boolean).join('，') + '…'
     : targets && skills ? '描述任务，输入 @ 选择实例或 $ 选择 Skill…'
     : targets ? '描述任务，或输入 @ 选择 DCC 实例…'
       : skills ? '描述任务，或输入 $ 选择 Skill…' : '描述任务…';
@@ -110,12 +116,14 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
     onPaste={composer && !disabled ? context.onPaste : undefined}
     onDrop={composer && !disabled ? context.onDrop : undefined}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,
+      send: outgoing ? '投递交接给 ' + choiceLabel(outgoing) : labels.send,
       waiting: '正在回复', latest: '回到最新消息' }}
+    sendContent={outgoing ? <span className="cm-handoff-send">投递</span> : undefined}
     renderAssistantExtension={renderAssistantExtension} status={activity}
     emptyState={<div className="cm-empty">
       <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>
       <h2>{emptyLabel}</h2>{emptyPrompt && <button type="button" className="av-agent-secondary"
-        disabled={!canSubmit || !!pending || (!!context.skill && context.skill !== emptyPrompt.skill)} onClick={() => {
+        disabled={!canSubmit || !!outgoing || !!pending || (!!context.skill && context.skill !== emptyPrompt.skill)} onClick={() => {
           const question = context.files.length
             ? `${emptyPrompt.text} 如果这一轮附有文件或参考图，也请说明你从附件读到了什么。`
             : emptyPrompt.text;

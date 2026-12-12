@@ -7,7 +7,7 @@ import {
   unstable_useComposerInputHistory, unstable_useTriggerPopoverAriaProps,
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
+import { composingKey, ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
 import { publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
@@ -87,6 +87,7 @@ export interface AgentThreadProps {
   status?: ReactNode;
   inputId?: string;
   sendId?: string;
+  sendContent?: ReactNode;
   labels?: Partial<ThreadLabels>;
 }
 
@@ -163,14 +164,16 @@ function ThreadInput(props: ComponentProps<typeof ComposerPrimitive.Input>) {
     if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
     else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
   }, [active]);
-  return <ComposerPrimitive.Input {...props} {...history} minRows={2} maxRows={7} />;
+  return <ComposerPrimitive.Input {...props} minRows={2} maxRows={7} onKeyDown={event => {
+    if (!composingKey(event.nativeEvent)) history.onKeyDown(event);
+  }} />;
 }
 
-function ThreadSend({ id, label, enabled }: { id?: string; label: string; enabled: boolean }) {
+function ThreadSend({ id, label, enabled, content }: { id?: string; label: string; enabled: boolean; content?: ReactNode }) {
   const choosingTarget = !!unstable_useTriggerPopoverAriaProps()["aria-controls"];
   return <ComposerPrimitive.Send id={id} className="av-agent-send" aria-label={label} title={label}
     disabled={!enabled || choosingTarget}>
-    <span aria-hidden="true">↑</span>
+    <span aria-hidden="true">{content ?? '↑'}</span>
   </ComposerPrimitive.Send>;
 }
 
@@ -212,7 +215,7 @@ function useComposerLayout() {
 export function AgentThread({
   mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels,
-  composerContent, onPaste, onDrop,
+  composerContent, onPaste, onDrop, sendContent,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const {thread, form} = useComposerLayout();
@@ -315,7 +318,7 @@ export function AgentThread({
                 ? <ComposerPrimitive.Cancel className="av-agent-send" aria-label={text.stop} title={text.stop} disabled={!onCancel}>
                   <span aria-hidden="true">■</span>
                 </ComposerPrimitive.Cancel>
-                : <ThreadSend id={sendId} label={text.send} enabled={enabled} />}
+                : <ThreadSend id={sendId} label={text.send} enabled={enabled} content={sendContent} />}
             </div>
           </ComposerPrimitive.Root>
         </ComposerPrimitive.TriggerPopoverRoot>

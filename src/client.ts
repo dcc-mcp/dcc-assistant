@@ -1,6 +1,6 @@
 import type { PublicDetail, HostNotice } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
-import type { ComposerCapabilities, TurnContext } from './composer.js';
+import { checkHandoffTurn, type ComposerCapabilities, type TurnContext } from './composer.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent { id: string; name?: string | null }
@@ -50,10 +50,10 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
     if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
     if (intent.kind === 'send' && session && latest.canSend === true && intent.text.trim()) {
-      if (intent.context && !latest.composer) throw new Error('当前宿主不支持引用或附件。');
-      return intent.context
-        ? client.send(instance, session.id, intent.text.trim(), intent.context)
-        : client.send(instance, session.id, intent.text.trim());
+      if (!intent.context) return client.send(instance, session.id, intent.text.trim());
+      const context = checkHandoffTurn(intent.text, intent.context, instance, latest.composer, rendered.composer);
+      if (!latest.composer) throw new Error('当前宿主不支持引用或附件。');
+      return client.send(instance, session.id, intent.text.trim(), context);
     }
   }
   throw new Error('当前会话不允许此操作。');

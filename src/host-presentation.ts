@@ -1,5 +1,5 @@
 const surfaces = {
-  desktop: { name: 'DCC Assistant', sceneAction: undefined },
+  desktop: { name: 'DCC Buddy', sceneAction: undefined },
   maya: { name: 'Maya 助手', sceneAction: { skill: 'maya-scene', label: '读取当前场景', subject: '场景文件名和对象数量' } },
   houdini: { name: 'Houdini 助手', sceneAction: { skill: 'houdini-scene', label: '检查当前 HIP', subject: 'HIP 文件名和当前场景的节点概况' } },
   '3dsmax': { name: '3ds Max 助手', sceneAction: { skill: '3dsmax-scene', label: '检查 Max 场景', subject: '场景文件名和节点数量' } },
