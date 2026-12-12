@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { AgentThread } from '../.test-build/agent-ui/thread.js';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Thread from '../.test-build/cuemesh/Thread.js';
@@ -58,4 +60,22 @@ test('GFM is readable mid-fence, copyable and inert', () => {
   assert.match(html, /aria-label="复制代码"/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<img|example.invalid|<script>/);
+});
+
+test('the running label belongs to the host before and after the first fragment', () => {
+  for (const text of ['', 'partial']) {
+    const html = renderToStaticMarkup(h(AgentThread, {
+      messages: [], pending: { key: 'r', input: 'Inspect', text }, enabled: true,
+      onSend: async () => {}, labels: { waiting: 'Working on your scene' },
+    }));
+    assert.match(html, /Working on your scene/);
+    assert.doesNotMatch(html, /正在回复/);
+  }
+});
+
+test('connection status hover uses theme foreground and surface tokens', async () => {
+  const css = await readFile(new URL('../src/brand.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.cm-connection-status:hover:not\(:disabled\)\s*\{([^}]+)\}/)?.[1];
+  assert.match(rule, /background:\s*var\(--dc-inset\)/);
+  assert.match(rule, /color:\s*var\(--dc-text\)/);
 });

@@ -25,7 +25,8 @@
 .cm-workbench .cm-icon { justify-content: center; min-width: 44px; min-height: 44px; }
 .cm-workbench :is(.cm-history,.cm-chat-header,.cm-history-list) { border-color: var(--dc-line); }
 .cm-workbench .cm-main-agent-copy strong { color: var(--dc-text); }
-.cm-workbench .cm-history-search, .cm-workbench .cm-history-list button:hover, .cm-workbench .cm-icon:hover:not(:disabled) { background: var(--dc-inset); color: var(--dc-text); }
+.cm-workbench .cm-history-search, .cm-workbench .cm-history-list button:hover, .cm-workbench .cm-icon:hover:not(:disabled),
+.cm-workbench .cm-connection-status:hover:not(:disabled) { background: var(--dc-inset); color: var(--dc-text); }
 .cm-workbench .cm-history-list button[aria-current] { box-shadow: inset 3px 0 var(--dc-action); }
 .cm-workbench .cm-mode-picker select { background: var(--dc-panel); color: var(--dc-text); }
 .cm-workbench.av-agent-workspace :focus-visible { outline-color: var(--dc-focus); }
