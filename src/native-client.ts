@@ -1,5 +1,6 @@
-import { currentSession, offline, scoped, type AssistantClient, type ViewState } from './client.js';
+import { currentSession, offline, sameRun, scoped, type AssistantClient, type ViewState } from './client.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
+import { validRun } from './presentation.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
 export type HostIntent =
@@ -43,7 +44,7 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
     agent, sessions, sessionId: sessionId ?? undefined, messages, pending: pending ?? undefined,
     notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,
     canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
-    canCancel: !!pending && value.canCancel === true,
+    canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
   };
 }
 
@@ -97,7 +98,9 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       // A refresh already in progress may have revoked a capability since the UI last rendered.
       if (reading) await reading;
       if (requireBinding(id).id !== agent.id || snapshot.sessionId !== rendered.sessionId ||
-          snapshot.pending?.key !== rendered.pending?.key) throw new Error('Host scope changed');
+          ((snapshot.pending || rendered.pending) && !sameRun(snapshot.pending, rendered.pending))) {
+        throw new Error('Host scope changed');
+      }
       const session = currentSession(snapshot);
       const allowed = intent.type === 'cancel'
         ? snapshot.canCancel && session?.id === intent.sessionId && snapshot.pending?.key === intent.runKey

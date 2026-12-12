@@ -38,6 +38,12 @@ const css = bundle.outputFiles.find(file => file.path.endsWith('.css'));
 if (!js || !css) throw new Error('Missing personal workbench script or persona stylesheet');
 await writeFile('dist/index.js', js.contents);
 await copyFile(new URL('../../docs/host-sources.md', import.meta.url), 'dist/host-sources.md');
+// Ship the same activity timeline, scoped to this workbench inside the host.
+const activity = postcss.parse(await readFile(new URL('../../src/conversation/activity-dots.css', import.meta.url), 'utf8'));
+activity.walkRules(rule => {
+  if (rule.parent.type === 'atrule' && rule.parent.name === 'keyframes') return;
+  rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
+});
 const scoped = css.text.replace(/(^[ \t]*|,\s*)\.dc-persona\b/gm, '$1.dcc-personal-workbench .dc-persona');
 const hosts = await readFile(new URL('../../src/conversation/host.css', import.meta.url), 'utf8');
 const panel = hosts.replaceAll('[data-dcc-host', '.dcc-personal-workbench[data-dcc-host');
@@ -49,7 +55,7 @@ shared.walkRules(rule => {
   else rule.selectors = selectors.map(selector => '.dcc-personal-workbench ' + selector);
 });
 shared.walkAtRules(at => { if (!at.nodes?.length || at.name === 'keyframes') at.remove(); });
-await appendFile('dist/styles.css', '\n' + scoped + '\n' + shared.toString() + '\n' + panel);
+await appendFile('dist/styles.css', '\n' + scoped + '\n' + activity.toString() + '\n' + shared.toString() + '\n' + panel);
 
 // The scoped stylesheet replaces the source-only CSS import in the published types.
 const personaTypes = 'dist/src/conversation/Persona.d.ts';

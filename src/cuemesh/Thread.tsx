@@ -3,6 +3,8 @@ import { useAui } from '@assistant-ui/react';
 import { AgentThread, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
 import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
 import type { Message } from '../client.js';
+import { isBusyState, personaLabels, personaState } from '../brand/portrait.js';
+import type { PersonaState } from '../conversation/Persona.js';
 import type { ConversationMode } from '../presentation.js';
 type ChatDraft = { prompt: string };
 
@@ -26,10 +28,13 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
   return null;
 }
 
-export default function CueMeshThread({ mode, messages, pending, enabled, inputEnabled, canCancel, onSend, onCancel, controls, targets, skills, draft, onDraftApplied,
+export default function CueMeshThread({ mode, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, targets, skills, draft, onDraftApplied,
   emptyLabel, emptyAvatar, renderAssistantExtension, activity, composerBehavior }: {
   composerBehavior?: ComposerBehavior;
   mode: ConversationMode;
+  sessionId?: string;
+  runState?: PersonaState;
+  hasAlert?: boolean;
   messages: Message[];
   pending?: PendingTurn;
   enabled: boolean;
@@ -50,6 +55,7 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
   const placeholder = targets && skills ? '描述任务，输入 @ 选择实例或 $ 选择 Skill…'
     : targets ? '描述任务，或输入 @ 选择 DCC 实例…'
       : skills ? '描述任务，或输入 $ 选择 Skill…' : '描述任务…';
+  const state = runState ?? personaState({pending, messages, sessionId});
   const display = useMemo(() => messages.map(message => ({
     id: message.id, role: message.role, content: message.content, images: message.images, publicDetails: message.publicDetails,
     source: message.context?.kind === 'dcc' && typeof message.context.attrs?.display_id === 'string'
@@ -57,10 +63,11 @@ export default function CueMeshThread({ mode, messages, pending, enabled, inputE
   })), [messages]);
 
   return <AgentThread mode={mode} composerBehavior={composerBehavior} messages={display} pending={pending}
+    sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}
     enabled={enabled} inputEnabled={inputEnabled} onSend={onSend} onCancel={canCancel ? onCancel : undefined}
     controls={!draft && !controls ? null : <>{draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}{controls}</>}
     targets={targets} skills={skills} labels={{ ...labels, placeholder,
-      waiting: '正在回复', latest: '回到最新消息' }}
+      waiting: hasAlert ? '' : personaLabels[state], latest: '回到最新消息' }}
     renderAssistantExtension={renderAssistantExtension} status={activity}
     emptyState={<div className="cm-empty">
       <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>

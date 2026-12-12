@@ -1,3 +1,4 @@
+import { ActivityDots, useVisibleActivity } from '../../src/conversation/ActivityDots.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -39,7 +40,7 @@ function buildCollapsedHeadline({
   hasReplyText: boolean;
   visibleSteps: ExecutionStep[];
   thoughtSegmentsCount: number;
-}): { icon: 'search' | 'command' | 'spinner' | 'sparkles'; text: string } {
+}): { icon: 'search' | 'command' | 'activity' | 'sparkles'; text: string } {
   const runningStep = [...visibleSteps].reverse().find((s) => s.status === 'running');
   if (streaming) {
     if (runningStep) {
@@ -61,8 +62,8 @@ function buildCollapsedHeadline({
       };
     }
     return {
-      icon: 'spinner',
-      text: hasReplyText ? '正在整理回复…' : '思考中…',
+      icon: 'activity',
+      text: hasReplyText ? '正在整理回复' : '思考中',
     };
   }
 
@@ -129,6 +130,7 @@ export function ActivityTraceDisclosure({
   thoughtDurationSec,
   steps,
   streaming,
+  stateLabel,
   hasReplyText,
   displayMode = 'minimal',
 }: {
@@ -136,6 +138,7 @@ export function ActivityTraceDisclosure({
   thoughtDurationSec: string;
   steps: readonly ExecutionStep[];
   streaming: boolean;
+  stateLabel?: string;
   hasReplyText: boolean;
   displayMode?: ReasoningDisplayMode;
 }) {
@@ -145,10 +148,11 @@ export function ActivityTraceDisclosure({
     Math.max(0, Number.parseFloat(thoughtDurationSec || '0') || 0),
   );
   const startedWallMsRef = useRef<number>(performance.now());
+  const busy = useVisibleActivity(streaming);
 
   useEffect(() => {
     const parsed = Number.parseFloat(thoughtDurationSec || '0') || 0;
-    if (!streaming) {
+    if (!busy) {
       setLiveSec(parsed);
       return;
     }
@@ -157,7 +161,7 @@ export function ActivityTraceDisclosure({
       setLiveSec(Math.max(0, (performance.now() - startedWallMsRef.current) / 1000));
     }, 200);
     return () => window.clearInterval(timer);
-  }, [streaming, thoughtDurationSec]);
+  }, [busy, thoughtDurationSec]);
 
   const thoughtSegments = useMemo(() => {
     if (!thoughtText.trim()) return [];
@@ -188,7 +192,7 @@ export function ActivityTraceDisclosure({
   const hasExpandableBody =
     visibleSteps.length > 0 || (allowNotes && thoughtSegments.length > 0);
 
-  if (!streaming && !hasExpandableBody) {
+  if (!busy && !hasExpandableBody && (!stateLabel || streaming)) {
     return null;
   }
 
@@ -198,7 +202,7 @@ export function ActivityTraceDisclosure({
       ? userExpanded
       : displayMode === 'expanded' && hasExpandableBody;
 
-  const durationNum = streaming ? liveSec : Number.parseFloat(thoughtDurationSec || '0') || 0;
+  const durationNum = busy ? liveSec : Number.parseFloat(thoughtDurationSec || '0') || 0;
   const formattedDuration =
     durationNum >= 60
       ? `${Math.floor(durationNum / 60)}m ${Math.round(durationNum % 60)}s`
@@ -207,7 +211,7 @@ export function ActivityTraceDisclosure({
         : '';
 
   const headline = buildCollapsedHeadline({
-    streaming,
+    streaming: busy,
     hasReplyText,
     visibleSteps,
     thoughtSegmentsCount: allowNotes ? thoughtSegments.length : 0,
@@ -233,8 +237,8 @@ export function ActivityTraceDisclosure({
             : 'cursor-default text-[var(--dcc-muted)]'
         }`}
       >
-        {streaming || headline.icon === 'spinner' ? (
-          <Loader2 size={13} className="shrink-0 personal-spin text-[var(--dcc-secondary)]" />
+        {busy ? (
+          <ActivityDots size="compact" />
         ) : hasFailedStep ? (
           <AlertCircle size={13} className="shrink-0 text-[#f59e0b]" />
         ) : headline.icon === 'search' ? (
@@ -245,7 +249,9 @@ export function ActivityTraceDisclosure({
           <TerminalSquare size={13.5} className="shrink-0 opacity-80" />
         )}
 
-        <span className="truncate font-normal tracking-[-0.005em]">{headline.text}</span>
+        <span className="truncate font-normal tracking-[-0.005em]">
+          {stateLabel && (!streaming || (busy && headline.icon === 'activity')) ? stateLabel : headline.text}
+        </span>
 
         {formattedDuration && (displayMode === 'expanded' || isExpanded) && (
           <span className="shrink-0 font-mono-tabular text-[11px] text-[var(--dcc-subtle)]">
@@ -276,7 +282,7 @@ export function ActivityTraceDisclosure({
                 className="flex items-center justify-between gap-3 py-[1px] text-[var(--dcc-muted)]"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  {st.status === 'running' ? (
+                  {busy && st.status === 'running' ? (
                     <Loader2 size={12} className="shrink-0 personal-spin text-[var(--dcc-secondary)]" />
                   ) : st.status === 'failed' ? (
                     <AlertCircle size={12} className="shrink-0 text-[#ef4444]" />

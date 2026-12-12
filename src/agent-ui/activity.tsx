@@ -125,7 +125,7 @@ function Status({ status, labels }: { status: AgentActivityStatus; labels: Agent
     failed: "!",
     cancelled: "×",
   };
-  return <span className="av-agent-activity-status" data-status={status} role="status">
+  return <span className="av-agent-activity-status" data-status={status}>
     <span aria-hidden="true">{symbols[status]}</span>{labels[status]}
   </span>;
 }

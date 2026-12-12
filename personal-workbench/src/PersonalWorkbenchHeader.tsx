@@ -3,13 +3,16 @@ import type { HostPolicy, HostSpecialty } from '../../src/conversation/HostTheme
 import { AssistantPersona } from '../../src/brand/AssistantPersona.js';
 import type { PersonaProps, PersonaState } from '../../src/conversation/Persona.js';
 import { motionFor, posterFor } from './motion/index.js';
-import { assistantProfile, assistantRole, buddyDisplayName, personaState, type AssistantProfile, type PortraitPending, type RunOutcome } from '../../src/brand/portrait.js';
+import { assistantProfile, assistantRole, buddyDisplayName, isBusyState, personaLabels, personaState, type AssistantProfile, type PortraitPending, type RunOutcome } from '../../src/brand/portrait.js';
 import { BookOpen, ChevronDown, Link2, PanelLeft, PanelRight } from 'lucide-react';
 
 /** Only visible stream progress crosses this boundary. Historical steps cannot activate a pet. */
-export const StreamExpression = createContext<{
+interface StreamProgress {
   state: 'idle' | 'thinking' | 'speaking' | 'failed'; policy?: HostPolicy; runKey?: string;
-}>({state:'idle'});
+  attempt?: number;
+  ended?: boolean;
+}
+export const StreamExpression = createContext<StreamProgress>({state:'idle'});
 
 export interface PersonalWorkbenchHeaderProps {
   agentDisplayName: string;
@@ -41,19 +44,35 @@ export interface PersonalWorkbenchHeaderProps {
   onShowChannels?: () => void;
 }
 
+export function workbenchState(
+  {status, pending, sessionId, outcome, notice}: Partial<PersonalWorkbenchHeaderProps>,
+  stream: StreamProgress,
+): PersonaState {
+  if (notice === 'error') return 'failed';
+  if (notice === 'approval') return 'waiting';
+  if (outcome || status === 'idle') return personaState({outcome});
+  const matches = (!stream.runKey || stream.runKey === pending?.key) &&
+    (stream.attempt === undefined || stream.attempt === pending?.attempt);
+  if (stream.ended && stream.runKey && matches) return stream.state;
+  if (stream.state === 'failed' && !stream.ended) return 'failed';
+  const current = stream.ended || matches ? pending : undefined;
+  const state = personaState({pending: current, sessionId});
+  if (state === 'thinking' && !current?.phase && stream.state === 'speaking') return 'speaking';
+  if (state !== 'idle') return state;
+  if (stream.ended) return status === 'running' ? 'thinking' : 'idle';
+  return stream.state !== 'idle' ? stream.state : status === 'running' ? 'thinking' : 'idle';
+}
+
 /** Optional CenterChatPane header slot. Navigation is presentation intent, not a host API. */
 export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, sessionId, profile, role, pending, outcome, notice, avatar, status, instanceCount = 0, memoryLines,
   motion = motionFor, motionPreference, sidebarCollapsed = true, rightPaneCollapsed = true, agentProfileOpen = false,
   onToggleSidebar, onToggleProfile, onToggleRightPane, onShowMemory, onShowChannels}: PersonalWorkbenchHeaderProps) {
   const agentDisplayName = buddyDisplayName(savedName);
-  const {state: stream, policy, runKey} = useContext(StreamExpression);
+  const stream = useContext(StreamExpression);
+  const {policy} = stream;
   const identity = assistantProfile({id: agentId, name: agentDisplayName, profile}, policy);
   const assignment = assistantRole(role, policy);
-  const current = status !== 'idle' && (!runKey || runKey === pending?.key) ? pending : undefined;
-  const active = status !== 'idle' && (status === 'running' || stream !== 'idle');
-  const state = personaState({pending: current, sessionId, outcome: active ? undefined : outcome,
-    notice: notice ?? (active && stream === 'failed' ? 'error' : undefined)});
-  const expression = active && state === 'idle' ? (stream === 'speaking' ? 'speaking' : 'thinking') : state;
+  const expression = workbenchState({status, pending, sessionId, outcome, notice}, stream);
   return (
       <header data-assistant-role={assignment.id} data-dcc-specialty={assignment.specialty} aria-label={assignment.label} className="grid h-[64px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-[var(--dcc-divider)] px-3 select-none sm:h-[70px] sm:px-4">
         {/* Left: DCC Gateway Context Drawer Toggle + Live Gateway Pill */}
@@ -81,6 +100,7 @@ export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, s
           </button>
         </div>
 
+        <span className="sr-only" role="status" aria-live="polite">{personaLabels[expression]}</span>
         {/* The host owns the avatar override and the profile action. */}
         <button
           type="button"
@@ -102,9 +122,9 @@ export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, s
               motionPreference={motionPreference}
               poster={sessionId?.trim() && motion === motionFor ? posterFor(identity, expression) : undefined}
               motion={sessionId?.trim() ? pose => motion(identity, pose) : undefined} />}
-            {status && <span
+            {status && (expression === 'idle' || isBusyState(expression)) && <span
               className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--dcc-canvas)] ${
-                status === 'running' ? 'bg-[#3b82f6]' : 'bg-[#22c55e]'
+                isBusyState(expression) ? 'bg-[#3b82f6]' : 'bg-[#22c55e]'
               }`}
             />}
           </span>

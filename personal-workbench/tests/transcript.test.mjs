@@ -42,6 +42,8 @@ test('renders GFM/code and callout from the original renderer, without URI/HTML 
 test('activity summary reflects pending/completed state; steps-only omits notes even in supplied data', () => {
   const data = {...original,steps:[{id:'run',status:'running',text:'inspect Scene',file:{name:'sample.ma'}},{id:'step_mem_layers',status:'done',text:'Internal queue'}],thoughtText:'Publishable note\n\nRuntime confirmed: no', thoughtDurationSec:'3.2'};
   const live=paint([{...data,streaming:true}],{onCopy:()=>{},onQuote:()=>{}});
+  assert.match(live,/class="dc-activity-dots" data-size="compact" aria-hidden="true"/);
+  assert.doesNotMatch(paint([{...data,streaming:false}]),/dc-activity-dots/);
   assert.match(live,/正在核验 inspect Scene/); assert.doesNotMatch(live,/Publishable note|复制回复|引用回复/);
   const expanded=paint([data],{reasoningDisplayMode:'expanded'});
   assert.match(expanded,/已核验 inspect Scene/); assert.match(expanded,/sample\.ma/); assert.match(expanded,/3\.2s/); assert.match(expanded,/Publishable note/); assert.doesNotMatch(expanded,/Internal queue|Runtime confirmed/);

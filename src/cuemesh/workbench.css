@@ -46,7 +46,7 @@
 .cm-history-list button strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 520; }
 .cm-history-list button small { display: block; font-size: .72rem; margin-top: .16rem; color: var(--cm-muted); }
 .cm-history-list p { color: var(--cm-muted); padding: .55rem .5rem; font-size: .74rem; }
-.cm-history-list button:hover, .cm-history-footer button:hover:not(:disabled), .cm-workspace-routes button:hover:not(:disabled), .cm-main-agent:hover:not(:disabled), .cm-roster-item:hover:not(:disabled) { background: #202023; }
+.cm-history-list button:hover, .cm-history-footer button:hover:not(:disabled), .cm-workspace-routes button:hover:not(:disabled), .cm-roster-item:hover:not(:disabled) { background: #202023; }
 .cm-history-list button[aria-current], .cm-history-footer button[aria-current], .cm-workspace-routes button[aria-current], .cm-roster-item[aria-current] { background: var(--cm-active); color: var(--cm-text); }
 .cm-action-menu { margin-top: .4rem; border-top: 1px solid #232326; color: var(--cm-muted); }
 .cm-action-menu summary { display: flex; min-height: 2rem; align-items: center; padding: .32rem .45rem; border-radius: .42rem; cursor: pointer; list-style: none; font-size: .74rem; }

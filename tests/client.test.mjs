@@ -34,6 +34,19 @@ test('stale session or capability never routes a send; cancel requires the curre
   await assert.rejects(act(client,running,{kind:'send',text:'test'})); await act(client,running,{kind:'cancel'});
   assert.deepEqual(calls,[['cancel','host-a','one','run']]);
 });
+test('cancel rejects stale or invalid attempts, preserving the three-argument client contract', async () => {
+  const {client,render,calls}=fixture();
+  const running=attempt=>({...render,canCancel:true,pending:{key:'same',attempt}});
+  for(const [old,current] of [[2,3],[0,undefined],[undefined,0],[-1,-1],[1.1,1.1],[null,null],['2','2']]) {
+    client.getSnapshot=()=>running(current);
+    await assert.rejects(act(client,running(old),{kind:'cancel'}));
+  }
+  assert.deepEqual(calls,[]);
+  client.getSnapshot=()=>running(0);
+  await act(client,running(0),{kind:'cancel'});
+  assert.deepEqual(calls,[['cancel','host-a','one','same']]);
+});
+
 test('assistant Markdown preserves readable formatting without links, image requests, or raw HTML',()=>{
   const result=renderToStaticMarkup(createElement(Markdown,{content:'**Strong** [visit](https://example.invalid) ![photo](https://example.invalid/image.png) <iframe src="https://example.invalid" />'}));
   assert.match(result,/<strong>Strong<\/strong>/); assert.doesNotMatch(result,/<(?:a |img|iframe)|https?:/);

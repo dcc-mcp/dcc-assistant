@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import {
   AssistantRuntimeProvider, ComposerPrimitive,
   MessageNotSentError, MessagePrimitive, ThreadPrimitive, useAuiState, useExternalStoreRuntime,
@@ -8,12 +8,12 @@ import {
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
-import { publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
+import { currentDetails, publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
 import { Gallery } from '../conversation/Gallery.js';
-import { publishedPictures, type Picture, type PublishedImage } from '../conversation/images.js';
+import { publishedPictures, replyImagesFor, type Picture, type PublishedImage } from '../conversation/images.js';
 
 export interface AgentMessage {
   id: string;
@@ -66,6 +66,8 @@ const english: ThreadLabels = {
 };
 
 const Presentation = createContext<{
+  labels?: ThreadLabels;
+  runBusy?: boolean;
   mode?: ConversationMode;
   author?: ReactNode;
   formatTime?: (date: Date) => string;
@@ -75,6 +77,8 @@ const Presentation = createContext<{
 export type ComposerBehavior = Pick<ComponentProps<typeof ComposerPrimitive.Input>, 'minRows' | 'maxRows' | 'enterKeyHint' | 'onKeyDown'>;
 
 export interface AgentThreadProps {
+  sessionId?: string;
+  runBusy?: boolean;
   composerBehavior?: ComposerBehavior;
   mode?: ConversationMode;
   messages: readonly AgentMessage[];
@@ -119,8 +123,8 @@ function UserMessage() {
   </MessagePrimitive.Root>;
 }
 
-function AssistantMessage({ waiting, copy }: Pick<ThreadLabels, "waiting" | "copy">) {
-  const { mode, author, formatTime, renderAssistantExtension } = useContext(Presentation);
+function AssistantMessage() {
+  const { mode, author, formatTime, renderAssistantExtension, labels = english, runBusy = true } = useContext(Presentation);
   const messageId = useAuiState((state) => state.message.id);
   const ordinal = useAuiState(state => state.message.metadata.custom.ordinal);
   const running = useAuiState((state) => state.message.status?.type === "running");
@@ -131,23 +135,26 @@ function AssistantMessage({ waiting, copy }: Pick<ThreadLabels, "waiting" | "cop
   if (!running && !text.trim() && !pictures?.length && (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
   return <MessagePrimitive.Root className="av-agent-assistant" data-message-id={messageId} role="group" aria-label={typeof ordinal === 'number' ? `助手回复 · ${ordinal}` : '助手回复'}>
     {author && <div className="av-agent-source">{author}<MessageTime /></div>}
-    <ConversationReply text={text} running={running} waiting={waiting} copy={copy} pictures={pictures}
+    <ConversationReply text={text} running={running} waiting={labels.waiting} copy={labels.copy} pictures={pictures}
+      showActivityDots={runBusy}
       activity={mode === 'coding' && <>
         {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
         <AgentActivityList activities={visible.activities} formatTime={formatTime} />
-        {running && !visible.activities.length && !visible.summaries.length && <p className="av-public-unavailable">未提供公开活动</p>}
+        {running && runBusy && !visible.activities.length && !visible.summaries.length && <p className="av-public-unavailable">未提供公开活动</p>}
       </>} />
     {!running && renderAssistantExtension?.(messageId)}
   </MessagePrimitive.Root>;
 }
 
 // Only projected fields enter the third-party thread store, even when details are hidden.
-function approvedDetails(value: unknown) {
-  const { summaries, activities } = publicDetails(value);
+function approvedDetails(value: unknown, sessionId?: string) {
+  const { summaries, activities } = publicDetails(value, sessionId);
   return [...summaries.map(text => ({kind: 'summary', text})), ...activities];
 }
 
 const identity = (message: ThreadMessageLike) => message;
+// A phase change must not remount messages, open galleries or expanded disclosures.
+const components = { UserMessage, AssistantMessage };
 
 function ThreadInput({behavior, ...props}: Omit<ComponentProps<typeof ComposerPrimitive.Input>, 'submitMode' | 'submitOnEnter'> & {behavior?: ComposerBehavior}) {
   const history = unstable_useComposerInputHistory();
@@ -165,21 +172,18 @@ function ThreadSend({ id, label, enabled }: { id?: string; label: string; enable
 
 export function AgentThread({
   mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
-  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior,
+  assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const components = useMemo(() => ({
-    UserMessage,
-    AssistantMessage: () => <AssistantMessage waiting={text.waiting} copy={text.copy} />,
-  }), [text.waiting, text.copy]);
+  const pendingId = useId();
   const content = useMemo<ThreadMessageLike[]>(() => {
     // Explicit host IDs, never content equality, identify persisted portions of a pending turn.
     const seen = new Set<string>();
     let nextReply = 1;
     // A pending turn whose host omitted optional details inherits the published details of
     // the matching persisted message; an explicit empty array still clears them.
-    const persisted = pending?.assistantMessageId
+    const persisted = pending?.assistantMessageId && pending.publicDetails === undefined
       ? messages.find((message) => message.role === "assistant" && message.id === pending.assistantMessageId)
       : undefined;
     const items = messages.flatMap((message): ThreadMessageLike[] => {
@@ -189,21 +193,29 @@ export function AgentThread({
       return [{ id: message.id, role: message.role, content: message.role === 'assistant' ? publicReply(message.content) : message.content,
         createdAt: message.createdAt,
         metadata: { custom: { source: message.source, pictures: publishedPictures(message.role === 'user' && pending?.userMessageId === message.id && pending.inputImages !== undefined
-          ? pending.inputImages : message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
+          ? pending.inputImages : message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails, sessionId) : undefined } } }];
     });
     if (pending) {
+      // assistant-ui exposes message IDs in the DOM. Keep private run keys out of them.
+      const localId = (role: 'user' | 'assistant') => {
+        let id = pendingId + '-' + role;
+        while (seen.has(id) || id === pending.userMessageId || id === pending.assistantMessageId) id += '-';
+        return id;
+      };
       if (!pending.userMessageId || !seen.has(pending.userMessageId)) items.push(
-        { id: pending.userMessageId ?? pending.key + "-user", role: "user", content: pending.input,
+        { id: pending.userMessageId ?? localId('user'), role: "user", content: pending.input,
           createdAt: pending.createdAt,
           metadata: { custom: { source: pending.source, pictures: publishedPictures(pending.inputImages) } } });
-      const details = pending.publicDetails === undefined ? persisted?.publicDetails : pending.publicDetails;
-      items.push({ id: pending.assistantMessageId ?? pending.key + "-assistant", role: "assistant", content: publicReply(pending.text),
+      const details = currentDetails(pending, sessionId, persisted?.publicDetails);
+      // Retain published results while the host holds the last snapshot for approval or settlement.
+      const display = runBusy ? details : details.filter(d => d.kind === 'summary' || d.status !== 'running');
+      items.push({ id: pending.assistantMessageId ?? localId('assistant'), role: "assistant", content: publicReply(pending.text),
           createdAt: pending.createdAt, status: { type: "running" },
-          metadata: { custom: { ordinal: nextReply, pictures: publishedPictures(pending.images === undefined ? persisted?.images : pending.images), publicDetails: approvedDetails(details) } } },
+          metadata: { custom: { ordinal: nextReply, pictures: publishedPictures(replyImagesFor(pending, messages)), publicDetails: approvedDetails(display) } } },
       );
     }
     return items;
-  }, [messages, pending]);
+  }, [messages, pending, sessionId, pendingId, runBusy]);
 
   const runtime = useExternalStoreRuntime({
     messages: content,
@@ -223,7 +235,7 @@ export function AgentThread({
     onCancel,
   });
 
-  return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension }}>
+  return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
     <AssistantRuntimeProvider runtime={runtime}>
     <ThreadPrimitive.Root className="av-agent-thread">
       <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>

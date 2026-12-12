@@ -1,6 +1,7 @@
 import { hostPolicy, type HostAppearance, type HostSpecialty } from './conversation/HostTheme.js';
 import type { PublishedImage } from './conversation/images.js';
 import type { PublicDetail, HostNotice } from './presentation.js';
+import { validRun, type RunIdentity } from './presentation.js';
 import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
 
@@ -56,6 +57,9 @@ export function scoped(client: AssistantClient | undefined, view: ViewState): Vi
 export function currentSession(view: ViewState) {
   return view.connected && view.sessionId ? view.sessions.find(s => s.id === view.sessionId && s.agent_id === view.agent?.id) : undefined;
 }
+export function sameRun(a?: RunIdentity, b?: RunIdentity) {
+  return !!a && !!b && validRun(a) && validRun(b) && a.key === b.key && a.attempt === b.attempt;
+}
 export type Intent = {kind: 'send'; text: string} | {kind: 'cancel'} | {kind: 'open'; id: string} | {kind: 'create'} | {kind: 'returnFocus'};
 /** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
 export async function act(client: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
@@ -70,7 +74,8 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
     }
     throw new Error('宿主焦点已更改。');
   }
-  if (intent.kind === 'cancel' && session && latest.canCancel === true && latest.pending?.key && latest.pending.key === rendered.pending?.key) return client.cancel(instance, session.id, latest.pending.key);
+  if (intent.kind === 'cancel' && session && latest.canCancel === true && !latest.outcome && !rendered.outcome && latest.pending &&
+      sameRun(latest.pending, rendered.pending)) return client.cancel(instance, session.id, latest.pending.key);
   if (!latest.pending && !rendered.pending) {
     if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);

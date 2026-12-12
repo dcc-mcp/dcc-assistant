@@ -67,12 +67,40 @@ The [host model](../src/brand/portrait.ts) uses the following signals.
 | Pending without an active tool | The explicit human phase, otherwise thinking until a public answer appears, then speaking |
 | No pending run | Idle, or the host-confirmed `outcome` of `success` or `failed` |
 
-Use `category: 'search'` for a search tool. The model also recognizes exact search
-identifiers and qualified MCP and CUA tool IDs for compatible hosts. A supplied
-`runKey` must equal `pending.key`. Publish at most 32 current records in order.
-Use a distinct `callId` for concurrent invocations of the same tool. A later status supersedes the same call, falling back to a tool name only for older snapshots. Mismatched session, run and retry identities are ignored. Explicit native commands and file changes cannot activate a pet even if their names resemble MCP calls. A single tool's
-completion never implies run success. No prompt, command text, transcript history,
-Markdown fence, unstructured step, or generic running flag can select a pet.
+### Current activity and retries
+
+Only the trusted host's current `pending.publicDetails` can select a working pet.
+Publish a `kind: 'tool'` record with a nonempty public `name`, `status: 'running'`
+and an explicit `protocol: 'mcp'` or `'cua'`. A structured `category: 'cua'` also
+selects CUA. The compatible `tool_transport: 'mcp'` form requires a valid `callId`
+or `tool_id`. Explicit native transport, commands, files and searches retain the
+human portrait. Use `category: 'search'` for a search. Names such as
+`mcp__studio__inspect`, `dcc-cua.ui-control` and `web_search` alone now show
+ordinary execution. Coding mode keeps their public labels. Titles, prompts,
+command strings, history, Markdown and progress descriptions cannot select a pet.
+
+Publish up to 32 records in order. Supply the current session ID, run key and a
+nonnegative safe integer `attempt` when available. The renderer checks
+`sessionId` / `session_id`, `runKey` / `run_id` and `attempt` before merging
+events. A mismatched completion cannot retire a current call. Send a distinct
+`callId` for each parallel call and keep it across updates. The last matching
+event wins per kind and ID. Older records without IDs use the exact public name
+or command within that kind. Summary and diff records remain separate. The
+thread receives only allowlisted public fields. Persisted summaries and settled
+details can fill an omitted list. They never authorize live activity.
+
+Omit `pending.images` to inherit the exact assistant message's approved images.
+An explicit empty array clears the gallery and its effect on the portrait.
+An approval or error notice owns its alert. Waiting, failure and final outcomes
+stop the activity dots. A single tool ending does not settle a whole run.
+Clear `outcome` before starting a new run and retire `pending` when history is ready.
+
+Cancellation rechecks the session, run key and attempt both at click time and
+after any pending native read. Two omitted attempts remain compatible. A missing
+attempt never matches zero. The legacy transport still sends only `type`,
+`sessionId` and `runKey`. Use a unique run key per retry if the SDK cannot
+atomically verify an attempt. A future negotiated transport can include the
+expected attempt and reject a changed generation at the execution boundary.
 
 ## Active portrait motion
 
@@ -172,3 +200,14 @@ allow `img-src data:`. Render tests check the 40 px header, 56 px sidebar, 72 px
 state and 44 px workbench slot. Live host layout, device scaling and motion still need
 visual review. The npm names, archive path, host API and legacy storage key remain
 compatible.
+
+### Activity indicator
+
+The transcript, the desktop workbench and embedded panels use the same three
+decorative dots. The surrounding label carries the meaning. The 1.2 s wave
+uses continuous compositor transforms and opacity. At 60 Hz, dots are nine
+frames apart. The indicator uses no JavaScript timer.
+Use the compact size for an activity headline, regular beside body text and
+typing in the compact chat bubble. Use the host's semantic text or action
+colour. Forced colours and reduced motion keep three static dots. During
+approval, interruption, failure and settlement, remove the busy indicator.
