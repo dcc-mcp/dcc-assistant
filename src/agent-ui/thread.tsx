@@ -4,6 +4,7 @@ import { AgentComposerFooter } from "./composer-controls.js";
 
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { observeQtScale } from '../qt-display.js';
+import { maxDraftChars } from '../session-drafts.js';
 import { optionScroll, readingLayout } from '../conversation/reading-layout.js';
 import { ArrowDown, ArrowUp, Square } from 'lucide-react';
 import {
@@ -467,6 +468,7 @@ export function AgentThread({
               </div>}
               <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={placeholder}
                 aria-description={text.placeholder} title={placeholder !== text.placeholder ? text.placeholder : undefined}
+                maxLength={maxDraftChars}
                 disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
               {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
               {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}

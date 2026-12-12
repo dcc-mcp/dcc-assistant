@@ -120,6 +120,18 @@ test("conversation CSS keeps a centered readable line length", async () => {
   assert.match(css, /av-agent-activity-status\[data-status="running"\]/);
 });
 
+test("draft recovery is retried from state, not a single post-create snapshot read", async () => {
+  const assistant = await readFile(new URL("../src/Assistant.tsx", import.meta.url), "utf8");
+  // The recovery intent is held in state so a failed follow-up read cannot drop it.
+  assert.match(assistant, /useState<DraftOwner>\(\)/u);
+  assert.match(assistant, /setPendingRecovery/u);
+  // It is resolved from an effect that observes every snapshot change, with explicit cancel.
+  assert.match(assistant, /recoveryDestination\(pendingRecovery/u);
+  assert.match(assistant, /取消恢复/u);
+  // There must be no one-shot read tied directly to the create action.
+  assert.doesNotMatch(assistant, /if \(recover && client && intent\.kind==='create'\)/u);
+});
+
 test("host notices are height-bounded and scrollable so the composer stays reachable", async () => {
   const css = await readFile(new URL("../src/cuemesh/workbench.css", import.meta.url), "utf8");
   const region = css.match(/\.cm-notice-region\s*\{([^}]*)\}/u);

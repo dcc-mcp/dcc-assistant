@@ -90,6 +90,9 @@ export function Assistant({client, motionPreference}: {
   const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
   const [error, setError] = useState<string | null>(null);
   const [recovered, setRecovered] = useState<{sessionId:string;prompt:string}>();
+  // Recovery intent survives a failed snapshot read after create. It is cleared only
+  // once a matching empty destination appears or the user explicitly cancels it.
+  const [pendingRecovery, setPendingRecovery] = useState<DraftOwner>();
   const visibleError = !notice && error === errorScope;
   // A terminal snapshot can still carry the last fragment until history catches up.
   const settled = view.outcome === 'success' || view.outcome === 'failed';
@@ -105,19 +108,26 @@ export function Assistant({client, motionPreference}: {
         profile={profile} state={active ? state : 'idle'} size={size}
         motionPreference={active ? motionPreference : 'off'}
         motion={active ? pose => motionFor(profile, pose) : undefined} />;
-  const run = async (intent: Intent, recover?: DraftOwner) => {
+  // Keep a recovery intent alive across failed reads and polling. It resolves as soon
+  // as a matching empty destination session is visible, or when the user cancels it.
+  useEffect(()=>{
+    if (!pendingRecovery || !client) return;
+    const latest=scoped(client,client.getSnapshot());
+    const active=currentSession(latest);
+    const destination=drafts.recoveryDestination(pendingRecovery,{
+      connected:latest.connected, instanceId:latest.instanceId, agentId:latest.agent?.id,
+      sessionId:active?.id, hasMessages:latest.messages.length>0, pending:!!latest.pending,
+    });
+    if (!destination) return;
+    const text=drafts.move(pendingRecovery,destination);
+    setPendingRecovery(undefined);
+    if (text) setRecovered({sessionId:destination.sessionId,prompt:text});
+  },[client,pendingRecovery,view,drafts]);
+  const run = async (intent: Intent) => {
     if (lock.current) throw new Error('正在处理');
     lock.current = true; setBusy(true); setError(null);
     try {
       await act(client, view, intent);
-      if (recover && client && intent.kind==='create') {
-        const latest=scoped(client,client.getSnapshot());
-        const destination=currentSession(latest);
-        if (destination && latest.agent && !latest.messages.length && !latest.pending) {
-          const text=drafts.move(recover,{instanceId:latest.instanceId,agentId:latest.agent.id,sessionId:destination.id});
-          if (text) setRecovered({sessionId:destination.id,prompt:text});
-        }
-      }
       if ((intent.kind === 'open' || intent.kind === 'create') && panel === 'history') {
         returnFocus.current = true; setPanel('conversation');
       }
@@ -182,11 +192,15 @@ export function Assistant({client, motionPreference}: {
       </>;
     }}
     notices={(notice || visibleError || restorable) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
-      {restorable && <div className="cm-reconnected" role="status">
+      {(restorable || pendingRecovery) && <div className="cm-reconnected" role="status">
         <span>已重新连接。旧任务未重发，请重新选择工作区和附件。</span>
-        <button type="button" disabled={locked} onClick={()=>void run({kind:'create'},restorable).catch(noop)}>
-          {drafts.read(restorable) ? '新建对话并恢复草稿' : '开始新对话'}
+        <button type="button" disabled={locked || !!pendingRecovery} onClick={()=>{
+          setPendingRecovery(restorable);
+          void run({kind:'create'}).catch(noop);
+        }}>
+          {drafts.read(restorable ?? pendingRecovery!) ? '新建对话并恢复草稿' : '开始新对话'}
         </button>
+        {pendingRecovery && <button type="button" disabled={locked} onClick={()=>setPendingRecovery(undefined)}>取消恢复</button>}
       </div>}
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
       {visibleError && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
