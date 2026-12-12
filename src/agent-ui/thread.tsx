@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, lazy, Suspense, useContext, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import {
-  ActionBarPrimitive, AssistantRuntimeProvider, ComposerPrimitive,
+  AssistantRuntimeProvider, ComposerPrimitive,
   MessageNotSentError, MessagePrimitive, ThreadPrimitive, useAuiState, useExternalStoreRuntime,
   unstable_useComposerInputHistory, unstable_useTriggerPopoverAriaProps,
   type AppendMessage, type ThreadMessageLike,
@@ -11,7 +11,9 @@ import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTar
 import { publicDetails, publicReply, type PublicDetail, type ConversationMode } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
-const Markdown = lazy(() => import("../Markdown.js"));
+import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
+import { Gallery } from '../conversation/Gallery.js';
+import { publishedPictures, type Picture, type PublishedImage } from '../conversation/images.js';
 
 export interface AgentMessage {
   id: string;
@@ -21,6 +23,7 @@ export interface AgentMessage {
   createdAt?: Date;
   /** Published by the trusted host; not a raw provider event. */
   publicDetails?: readonly PublicDetail[];
+  images?: readonly PublishedImage[];
 }
 
 export interface AgentPendingTurn {
@@ -34,6 +37,7 @@ export interface AgentPendingTurn {
   createdAt?: Date;
   /** Published by the trusted host; not a raw provider event. */
   publicDetails?: readonly PublicDetail[];
+  images?: readonly PublishedImage[];
 }
 
 interface ThreadLabels {
@@ -94,22 +98,19 @@ function MessageTime() {
   return <time dateTime={created.toISOString()}>{formatTime(created)}</time>;
 }
 
+function useMessagePictures() {
+  return useAuiState(state => state.message.metadata.custom.pictures as Picture[] | undefined);
+}
+
 function UserMessage() {
+  const pictures = useMessagePictures();
   const showSource = useContext(Presentation).mode === "coding";
   const source = useAuiState((state) => state.message.metadata.custom.source);
   return <MessagePrimitive.Root className="av-agent-user">
     <div className="av-agent-source">{showSource && typeof source === "string" && <span>{source}</span>}<MessageTime /></div>
+    {pictures && <Gallery pictures={pictures} />}
     <div className="av-agent-user-text"><MessagePrimitive.Parts /></div>
   </MessagePrimitive.Root>;
-}
-
-function ReplyText({ text }: { text: string }) {
-  if (!text) return null;
-  return <div className="av-agent-reply">
-    <Suspense fallback={<div className="av-agent-user-text">{text}</div>}>
-      <Markdown content={text} />
-    </Suspense>
-  </div>;
 }
 
 function AssistantMessage({ waiting, copy }: Pick<ThreadLabels, "waiting" | "copy">) {
@@ -117,24 +118,19 @@ function AssistantMessage({ waiting, copy }: Pick<ThreadLabels, "waiting" | "cop
   const messageId = useAuiState((state) => state.message.id);
   const ordinal = useAuiState(state => state.message.metadata.custom.ordinal);
   const running = useAuiState((state) => state.message.status?.type === "running");
-  const hasAnswer = useAuiState(state => state.message.content.some(part => part.type === 'text' && !!part.text.trim()));
+  const text = useAuiState(state => state.message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'));
+  const pictures = useMessagePictures();
   const details = useAuiState(state => state.message.metadata.custom.publicDetails);
   const visible = useMemo(() => publicDetails(mode === 'coding' ? details : undefined), [mode, details]);
-  if (!running && !hasAnswer && (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
+  if (!running && !text.trim() && !pictures?.length && (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
   return <MessagePrimitive.Root className="av-agent-assistant" data-message-id={messageId} role="group" aria-label={typeof ordinal === 'number' ? `助手回复 · ${ordinal}` : '助手回复'}>
     {author && <div className="av-agent-source">{author}<MessageTime /></div>}
-    <MessagePrimitive.Parts components={{ Text: ReplyText }} />
-    {running && <p className="av-run-status" role="status" aria-live="polite"><span className="av-run-pulse" aria-hidden="true"/>{waiting}</p>}
-    {mode === 'coding' && <>
-      {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
-      <AgentActivityList activities={visible.activities} formatTime={formatTime} />
-      {running && !visible.activities.length && !visible.summaries.length && <p className="av-public-unavailable">未提供公开活动</p>}
-    </>}
-    {hasAnswer && <ActionBarPrimitive.Root hideWhenRunning>
-      <ActionBarPrimitive.Copy asChild>
-        <button type="button" className="av-agent-secondary">{copy}</button>
-      </ActionBarPrimitive.Copy>
-    </ActionBarPrimitive.Root>}
+    <ConversationReply text={text} running={running} waiting={waiting} copy={copy} pictures={pictures}
+      activity={mode === 'coding' && <>
+        {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
+        <AgentActivityList activities={visible.activities} formatTime={formatTime} />
+        {running && !visible.activities.length && !visible.summaries.length && <p className="av-public-unavailable">未提供公开活动</p>}
+      </>} />
     {!running && renderAssistantExtension?.(messageId)}
   </MessagePrimitive.Root>;
 }
@@ -176,8 +172,8 @@ export function AgentThread({
     let nextReply = 1;
     // A pending turn whose host omitted optional details inherits the published details of
     // the matching persisted message; an explicit empty array still clears them.
-    const persistedDetails = pending?.assistantMessageId
-      ? messages.find((message) => message.role === "assistant" && message.id === pending.assistantMessageId)?.publicDetails
+    const persisted = pending?.assistantMessageId
+      ? messages.find((message) => message.role === "assistant" && message.id === pending.assistantMessageId)
       : undefined;
     const items = messages.flatMap((message): ThreadMessageLike[] => {
       if (message.role !== "user" && message.role !== "assistant") return [];
@@ -185,17 +181,17 @@ export function AgentThread({
       seen.add(message.id);
       return [{ id: message.id, role: message.role, content: message.role === 'assistant' ? publicReply(message.content) : message.content,
         createdAt: message.createdAt,
-        metadata: { custom: { source: message.source, ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
+        metadata: { custom: { source: message.source, pictures: publishedPictures(message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails) : undefined } } }];
     });
     if (pending) {
       if (!pending.userMessageId || !seen.has(pending.userMessageId)) items.push(
         { id: pending.userMessageId ?? pending.key + "-user", role: "user", content: pending.input,
           createdAt: pending.createdAt,
           metadata: { custom: { source: pending.source } } });
-      const details = pending.publicDetails === undefined ? persistedDetails : pending.publicDetails;
+      const details = pending.publicDetails === undefined ? persisted?.publicDetails : pending.publicDetails;
       items.push({ id: pending.assistantMessageId ?? pending.key + "-assistant", role: "assistant", content: publicReply(pending.text),
           createdAt: pending.createdAt, status: { type: "running" },
-          metadata: { custom: { ordinal: nextReply, publicDetails: approvedDetails(details) } } },
+          metadata: { custom: { ordinal: nextReply, pictures: publishedPictures(pending.images === undefined ? persisted?.images : pending.images), publicDetails: approvedDetails(details) } } },
       );
     }
     return items;
@@ -209,7 +205,12 @@ export function AgentThread({
       const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim();
       if (!input) return;
       if (!enabled || pending) throw new MessageNotSentError();
-      await onSend(input);
+      try {
+        await onSend(input);
+      } catch {
+        // The host owns the error notice. Tell assistant-ui to retain the draft.
+        throw new MessageNotSentError();
+      }
     },
     onCancel,
   });
@@ -239,7 +240,7 @@ export function AgentThread({
             <div className="av-agent-composer-footer">
               <div className="av-agent-controls">
                 {targets && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
-                {controls}
+                {controls ?? <ComposerHint />}
               </div>
               {pending
                 ? <ComposerPrimitive.Cancel className="av-agent-send" aria-label={text.stop} title={text.stop} disabled={!onCancel}>
