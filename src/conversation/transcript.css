@@ -285,7 +285,7 @@
   display: inline;
   margin: 0; padding: 0;
   border: 0; background: none;
-  color: var(--dc-link, var(--dcc-link, #3299ff));
+  color: var(--dc-link, var(--dcc-link, LinkText));
   font: inherit; line-height: inherit; text-align: inherit;
   white-space: normal; overflow-wrap: anywhere; cursor: pointer;
 }
