@@ -42,8 +42,10 @@ async function inspect(page, cdp) {
           inert: !!el.closest('[inert]'), rect: rect(el) })), text: document.body.innerText,
         alerts: [...document.querySelectorAll('[role=alert]')].map(el => el.innerText),
         statuses: [...document.querySelectorAll('[role=status]')].map(el => el.innerText),
-        animations: [...document.querySelectorAll('.av-run-pulse')].map(el => ({ animation: getComputedStyle(el).animationName,
-          duration: getComputedStyle(el).animationDuration, hiddenFromAT: el.getAttribute('aria-hidden') })),
+        animations: [...document.querySelectorAll('.av-run-status > .dc-activity-dots')].map(el => ({
+          hiddenFromAT: el.getAttribute('aria-hidden'),
+          dots: Array.from(el.children, dot => getComputedStyle(dot).animationName),
+        })),
         privateInDOM: document.getElementById('root').outerHTML.includes('PRIVATE_FIXTURE_CANARY') };
     }, controls),
   ]);
@@ -188,7 +190,9 @@ export async function coverModes({ page, cdp, base, report, save }) {
     assert.deepEqual(await nextReceipt('send', 1), { kind:'send', instance:'test-instance', session:'a', text:prompt }); });
   assert.equal(await running.count(), 1); assert.ok(await stop.isEnabled() && await fresh.isDisabled()); await absent(send);
   const waiting = await capture('simple-pending-no-text');
-  assert.ok(waiting.animations.length === 1 && waiting.animations[0].hiddenFromAT === 'true');
+  assert.equal(waiting.animations.length, 1);
+  assert.equal(waiting.animations[0].hiddenFromAT, 'true');
+  assert.equal(waiting.animations[0].dots.length, 3);
   await action('Edit a second draft and inspect missing-public-detail fallback', async () => {
     await input.fill('Draft during pending'); await choose('coding'); await text('未提供公开活动').waitFor();
     assert.equal(await input.inputValue(), 'Draft during pending'); await nextReceipt('send', 1);
@@ -209,7 +213,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await page.screenshot({ path: resolve(report.dir, 'simple-stream.png') });
   report.screenshots = ['simple-stream.png', 'coding-stream.png'];
   await page.emulateMedia({ reducedMotion: 'reduce' }); const reduced = await capture('simple-stream-reduced-motion');
-  assert.equal(reduced.animations.length, 1); assert.ok(reduced.animations.every(a => a.animation === 'none' || parseFloat(a.duration) === 0));
+  assert.deepEqual(reduced.animations, [{ hiddenFromAT: 'true', dots: ['none', 'none', 'none'] }]);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await action('Respect a host-revoked cancel permission', async () => {
     await scenario('revoke-cancel'); assert.ok(await stop.isDisabled()); await nextReceipt('cancel', 0);

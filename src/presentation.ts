@@ -2,14 +2,20 @@ import { stripControlMarkersFromSource } from './control-markers.js';
 import type { AgentActivity, AgentActivityStatus } from './agent-ui/activity-model.js';
 
 /** Only a trusted host may publish these human-readable projections. Never pass a raw model event. */
-export type PublicDetail =
+interface DetailScope {
+  sessionId?: string;
+  runKey?: string;
+  attempt?: number;
+}
+
+export type PublicDetail = DetailScope & (
   | { kind: 'summary'; text: string }
   | { kind: 'tool'; name: string; status: AgentActivityStatus;
       protocol?: 'mcp' | 'cua' | 'native'; category?: 'search' | 'cua' | 'command' | 'file';
-      runKey?: string; callId?: string; attempt?: number; sessionId?: string;
+      callId?: string;
       tool_transport?: 'mcp' | 'native'; tool_id?: string }
-  | { kind: 'command'; command: string; status: AgentActivityStatus; exitCode?: number }
-  | { kind: 'diff'; path: string; patch: string; status: AgentActivityStatus };
+  | { kind: 'command'; command: string; status: AgentActivityStatus; exitCode?: number; callId?: string }
+  | { kind: 'diff'; path: string; patch: string; status: AgentActivityStatus });
 export type ConversationMode = 'simple' | 'coding';
 export const MODE_KEY = 'dcc-assistant:conversation-mode:v1';
 export const readMode = (value: unknown): ConversationMode => value === 'coding' ? 'coding' : 'simple';
@@ -19,25 +25,86 @@ const statuses = new Set<unknown>(['pending', 'running', 'completed', 'failed', 
 const bounded = (value: unknown, limit: number): value is string =>
   typeof value === 'string' && value.length <= limit && !!value.trim();
 
+export interface RunIdentity {
+  key: string;
+  attempt?: number;
+}
+
+export function validRun(run: RunIdentity) {
+  return Object.hasOwn(run, 'key') && typeof run.key === 'string' && !!run.key.trim() &&
+    (run.attempt === undefined || (Number.isSafeInteger(run.attempt) && run.attempt >= 0));
+}
+
+function matchesSession(entry: Record<string, unknown>, sessionId?: string) {
+  return (entry.sessionId === undefined || entry.sessionId === sessionId) &&
+    (entry.session_id === undefined || entry.session_id === sessionId);
+}
+
+/** Resolve identities before publicDetails removes private routing fields. Never put these records in the thread store. */
+export function currentDetails(run: RunIdentity & {publicDetails?: readonly PublicDetail[]},
+  sessionId?: string, persisted?: readonly PublicDetail[]): PublicDetail[] {
+  if (!validRun(run)) return [];
+  const live = Object.hasOwn(run, 'publicDetails') ? run.publicDetails : undefined;
+  const records = live === undefined ? persisted : live;
+  if (!Array.isArray(records)) return [];
+  const seen = new Set<string>();
+  const result: PublicDetail[] = [];
+  for (let i = Math.min(records.length, 32) - 1; i >= 0; i--) {
+    const entry = records[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !Object.hasOwn(entry, 'kind') ||
+        !matchesSession(entry, sessionId) ||
+        (entry.runKey !== undefined && entry.runKey !== run.key) ||
+        (entry.run_id !== undefined && entry.run_id !== run.key) ||
+        (entry.attempt !== undefined && entry.attempt !== run.attempt)) continue;
+    if (entry.kind === 'summary' || entry.kind === 'diff') {
+      if (entry.kind === 'diff' && (live === undefined || records.length > 32 ||
+          entry.endedAt != null || entry.ended_at != null) &&
+          (entry.status === 'running' || entry.status === 'pending')) continue;
+      result.push(entry);
+      continue;
+    }
+    // An oversized log might put the terminal event beyond the display limit.
+    if (records.length > 32 || (entry.kind !== 'tool' && entry.kind !== 'command') ||
+        !Object.hasOwn(entry, 'status') || !statuses.has(entry.status)) continue;
+    const field = entry.kind === 'tool' ? 'name' : 'command';
+    const name = entry[field];
+    const id = entry.callId !== undefined ? entry.callId : entry.tool_id;
+    if (id !== undefined && !bounded(id, 256)) continue;
+    const hasName = Object.hasOwn(entry, field) && bounded(name, field === 'name' ? 512 : 4096);
+    if (!hasName && id === undefined) continue;
+    const identity = entry.kind + (id === undefined ? ':name:' + name : ':id:' + id);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    // An ID-only completion retires the call without inventing a public label.
+    if (!hasName || ((entry.status === 'running' || entry.status === 'pending') &&
+        (entry.endedAt != null || entry.ended_at != null))) continue;
+    if (live === undefined && (entry.status === 'running' || entry.status === 'pending')) continue;
+    result.push(entry);
+  }
+  return result.reverse();
+}
+
 /** Copy approved scalar fields only. Never stringify nested metadata, tool arguments, logs or results. */
-export function publicDetails(value: unknown): { summaries: string[]; activities: AgentActivity[] } {
+export function publicDetails(value: unknown, sessionId?: string): { summaries: string[]; activities: AgentActivity[] } {
   const summaries: string[] = [], activities: AgentActivity[] = [];
   if (!Array.isArray(value)) return { summaries, activities };
   for (const entry of value.slice(0, 32)) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !Object.hasOwn(entry, 'kind') ||
+        (sessionId !== undefined && !matchesSession(entry, sessionId))) continue;
     if (entry.kind === 'summary') {
-      if (bounded(entry.text, 2048)) summaries.push(entry.text);
+      if (Object.hasOwn(entry, 'text') && bounded(entry.text, 2048)) summaries.push(entry.text);
       continue;
     }
-    if (!statuses.has(entry.status)) continue;
+    if (!Object.hasOwn(entry, 'status') || !statuses.has(entry.status)) continue;
     const status = entry.status as AgentActivityStatus;
-    if (entry.kind === 'tool' && bounded(entry.name, 512)) activities.push({kind:'tool', status, name:entry.name});
-    if (entry.kind === 'command' && bounded(entry.command, 4096)) {
+    if (entry.kind === 'tool' && Object.hasOwn(entry, 'name') && bounded(entry.name, 512)) activities.push({kind:'tool', status, name:entry.name});
+    if (entry.kind === 'command' && Object.hasOwn(entry, 'command') && bounded(entry.command, 4096)) {
       const activity: AgentActivity = {kind:'command', status, command:entry.command};
-      if (Number.isSafeInteger(entry.exitCode)) activity.exitCode = entry.exitCode;
+      if (Object.hasOwn(entry, 'exitCode') && Number.isSafeInteger(entry.exitCode)) activity.exitCode = entry.exitCode;
       activities.push(activity);
     }
-    if (entry.kind === 'diff' && bounded(entry.path, 2048) && bounded(entry.patch, 65536)) {
+    if (entry.kind === 'diff' && Object.hasOwn(entry, 'path') && Object.hasOwn(entry, 'patch') &&
+        bounded(entry.path, 2048) && bounded(entry.patch, 65536)) {
       activities.push({kind:'diff', status, path:entry.path, patch:entry.patch});
     }
   }

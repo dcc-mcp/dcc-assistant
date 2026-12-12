@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { StreamStatus } from '../.test-build/conversation/Reply.js';
 import { AgentThread } from '../.test-build/agent-ui/thread.js';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Thread from '../.test-build/cuemesh/Thread.js';
 import Markdown from '../.test-build/conversation/Markdown.js';
 import { publishedPictures, galleryColumns, imageShape, nextPicture } from '../.test-build/conversation/images.js';
+
+test('stream status has one live label and a continuous, motion-safe indicator', async () => {
+  const html = renderToStaticMarkup(h(StreamStatus, { label: '正在回复' }));
+  assert.equal(html.match(/role="status"/g)?.length, 1);
+  assert.equal(html.match(/正在回复/g)?.length, 1);
+  assert.match(html, /class="dc-activity-dots" data-size="regular" aria-hidden="true">(<span><\/span>){3}<\/span>/);
+  const css = await readFile(new URL('../src/conversation/activity-dots.css', import.meta.url), 'utf8');
+  assert.match(css, /prefers-reduced-motion: no-preference/);
+  assert.match(css, /forced-colors: none/);
+  assert.match(css, /dc-activity-wave 1200ms ease-in-out infinite/);
+  assert.match(css, /animation-delay: -300ms/);
+  assert.match(css, /animation-delay: -150ms/);
+  assert.doesNotMatch(css, /steps\(|#[\da-f]{3,8}\b/i);
+  assert.match(css, /background: currentColor/);
+});
 
 const picture = { name: 'Panel <A>', mimeType: 'image/png',
   data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
@@ -79,6 +95,22 @@ test('the running label belongs to the host before and after the first fragment'
     assert.match(html, /Working on your scene/);
     assert.doesNotMatch(html, /正在回复/);
   }
+});
+
+test('inactive status keeps the text, and hidden pages do not run the busy indicator', async () => {
+  const paused=renderToStaticMarkup(h(StreamStatus,{label:'正在等待',busy:false}));
+  assert.match(paused,/正在等待/);
+  assert.doesNotMatch(paused,/dc-activity-dots/);
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try {
+    Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
+    assert.equal(renderToStaticMarkup(h(StreamStatus,{label:'正在回复'})),'');
+  } finally {
+    if (previous) Object.defineProperty(globalThis,'document',previous);
+    else delete globalThis.document;
+  }
+  const css=await readFile(new URL('../src/cuemesh/workbench.css',import.meta.url),'utf8');
+  assert.doesNotMatch(css,/\.cm-main-agent:hover[^{}]*\{[^}]*background:\s*#202023/);
 });
 
 test('connection status hover uses theme foreground and surface tokens', async () => {

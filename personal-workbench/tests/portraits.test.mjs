@@ -46,6 +46,59 @@ test('a host avatar wins, and approval or failure supersedes any live tool', () 
   }
 });
 
+test('approval, failure and termination suppress stale workbench busy indicators in both header paths', () => {
+  const turn={id:'turn',runKey:'run',streaming:true,replyMarkdown:'partial',
+    steps:[{id:'operation',status:'running',text:'inspect Scene'}]};
+  for(const [props,state,label] of [
+    [{notice:'approval'},'waiting','正在等待'], [{notice:'error'},'failed','操作失败'],
+    [{pending:{...pending,phase:'waiting'}},'waiting','正在等待'],
+    [{outcome:'failed'},'failed','操作失败'], [{outcome:'success'},'success','已完成'],
+    [{status:'idle'},'idle',''],
+  ]) {
+    const identity={agentDisplayName:'小X',status:'running',pending,...props};
+    for (const control of [{assistant:identity},{header:header(identity)}]) {
+      const html=renderToStaticMarkup(h(PersonalWorkbenchThread,{
+        ...control,turns:[turn],reasoningDisplayMode:'expanded',
+      }));
+      assert.ok(html.includes('data-state="'+state+'"'),state);
+      assert.ok(html.includes('role="status" aria-live="polite">'+label+'</span>'));
+      assert.doesNotMatch(html,/dc-activity-dots|personal-spin|正在回复|正在核验|正在运行|正在整理回复/);
+    }
+  }
+  const errored=paint({pending},[{...turn,errorText:'Stopped'}]);
+  assert.match(errored,/Stopped/);
+  assert.doesNotMatch(errored,/dc-activity-dots|正在回复|正在核验|正在运行/);
+  const finished=paint({pending,status:'running'},[{...turn,streaming:false}]);
+  assert.match(finished,/data-state="idle"/);
+  assert.doesNotMatch(finished,/dc-activity-dots|personal-spin|正在回复|正在执行 CUA/);
+  const next=paint({pending:{key:'new',publicDetails:[{...tool,runKey:'new'}]}},[{...turn,streaming:false}]);
+  assert.match(next,/data-state="cua"/);
+  const history=paint({},[turn,{id:'next',replyMarkdown:'Complete'}]);
+  assert.doesNotMatch(history,/dc-activity-dots|personal-spin|正在回复|正在核验/);
+});
+
+test('workbench ignores mimicked protocols, previous attempts and hidden document activity', () => {
+  const turn={id:'turn',runKey:'run',attempt:2,streaming:true,replyMarkdown:''};
+  const active={...pending,attempt:2};
+  assert.match(paint({pending:active},[turn]),/data-state="cua"/);
+  assert.match(paint({pending:{...pending,attempt:1}},[turn]),/data-state="thinking"/);
+  for(const name of ['mcp__host__inspect','dcc-cua.ui-control']) {
+    const detail={kind:'tool',name,status:'running',title:'PRIVATE'};
+    const html=paint({pending:{...active,publicDetails:[detail]}},[turn]);
+    assert.match(html,/data-state="executing"/);
+    assert.doesNotMatch(html,/PRIVATE|正在调用 MCP|正在执行 CUA/);
+  }
+  const original=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try {
+    Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
+    assert.doesNotMatch(paint({pending:active},[turn]),/dc-activity-dots|personal-spin/);
+  } finally {
+    if (original) Object.defineProperty(globalThis,'document',original);
+    else delete globalThis.document;
+  }
+  assert.match(paint({pending:active},[turn]),/dc-activity-dots/);
+});
+
 test('only a scoped header can request the current motion atlas', () => {
   const requests = [];
   const motion = (profile, state) => {

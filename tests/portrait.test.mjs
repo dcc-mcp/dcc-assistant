@@ -21,7 +21,7 @@ const { Persona } = await import('../.test-build/ssr/Persona.js');
 
 const call = {kind: 'tool', name: 'mcp__studio__inspect', status: 'running'};
 const pending = {key: 'run', input: 'Request', text: ''};
-const live = {...pending, publicDetails: [call]};
+const live = {...pending, publicDetails: [{...call, protocol:'mcp'}]};
 const agent = {id: 'voxy.x', name: 'Studio'};
 const session = {id: 'chat', agent_id: agent.id};
 function render(patch = {}, capabilities = {}, motionPreference) {
@@ -182,11 +182,11 @@ test('native readouts are bounded, session scoped and preserve disclosure beside
 test('the visible shell picks the right expression from real scoped data for all three profiles', () => {
   const states = [
     ['idle', {}], ['thinking', {pending}], ['speaking', {pending: {...pending, text: 'Visible answer'}}],
-    ['searching', {pending: {...pending, publicDetails: [{...call, name: 'web_search'}]}}],
+    ['searching', {pending: {...pending, publicDetails: [{...call, name: 'web_search', category: 'search'}]}}],
     ['executing', {pending: {...pending, publicDetails: [{kind: 'command', status: 'running', command: call.name}]}}],
     ['waiting', {pending: live, notice: {kind: 'approval', text: 'Confirm'}}],
     ['failed', {pending: live, notice: {kind: 'error', text: 'Stopped'}}], ['success', {outcome: 'success'}],
-    ['mcp', {pending: live}], ['cua', {pending: {...pending, publicDetails: [{...call, name: 'dcc-cua.ui-control'}]}}],
+    ['mcp', {pending: live}], ['cua', {pending: {...pending, publicDetails: [{...call, name: 'dcc-cua.ui-control', protocol: 'cua'}]}}],
   ];
   for (const profile of ['classic','fold','chick']) {
     for (const [state, patch] of states) {
@@ -257,6 +257,83 @@ test('stale or disconnected scopes cannot select a work pose', () => {
     {pending: {...live, publicDetails: [{...call, runKey: 'old'}]}}]) {
     assert.doesNotMatch(render({pending: live, ...patch}), /data-state="(?:mcp|cua)"/);
   }
+});
+
+test('the live text follows the avatar and alerts replace the busy indicator', () => {
+  for(const [activity,state,label] of [
+    [pending,'thinking','思考中'],[{...pending,text:'fragment'},'speaking','正在回复'],
+    [live,'mcp','正在调用 MCP 工具'],
+    [{...pending,publicDetails:[{...call,protocol:'cua'}]},'cua','正在执行 CUA 操作'],
+    [{...pending,publicDetails:[call]},'executing','正在执行'],
+    [{...pending,phase:'waiting'},'waiting','正在等待'],
+    [{...pending,publicDetails:[{...call,status:'failed'}]},'failed','操作失败'],
+  ]) {
+    const html=render({pending:activity});
+    assert.ok(html.includes('data-state="'+state+'"'));
+    const statuses=html.match(/<p class="av-run-status"[^>]*>.*?<\/p>/g);
+    assert.equal(statuses?.length,1);
+    assert.ok(statuses[0].includes(label));
+    assert.equal(statuses[0].includes('dc-activity-dots'),!['waiting','failed'].includes(state));
+    if (state!=='speaking') assert.doesNotMatch(html,/正在回复/);
+  }
+  for(const kind of ['approval','error']){
+    const html=render({pending:{...live,text:'partial'},notice:{kind,text:'Host notice'}});
+    assert.equal(html.match(/role="alert"/g)?.length,1);
+    assert.doesNotMatch(html,/正在回复|av-run-status|dc-activity-dots|aria-busy="true"/);
+  }
+  for (const [outcome,label] of [['success','已完成'],['failed','操作失败']]) {
+    const html=render({outcome});
+    assert.match(html,new RegExp('role="status"[^>]*>[^]*?'+label+'</span>'));
+    assert.doesNotMatch(html,/正在回复|dc-activity-dots/);
+    const tail=render({pending:{...live,text:'last fragment'},outcome});
+    assert.ok(tail.includes('data-state="'+outcome+'"'));
+    assert.match(tail,/last fragment/);
+    assert.doesNotMatch(tail,/dc-activity-dots|正在回复|正在调用 MCP|aria-busy="true"/);
+  }
+});
+
+test('the actual coding shell scopes tool cards to its session and never echoes routing fields', () => {
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'window');
+  try {
+    Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:{getItem:()=> 'coding'}}});
+    const scoped={...call,protocol:'mcp',sessionId:session.id,attempt:2,runKey:'run',callId:'PRIVATE_ID'};
+    const events=[
+      scoped, {...scoped,status:'completed',name:'Public result',output:'PRIVATE'},
+      {...scoped,name:'PRIVATE',sessionId:'other'}, {...scoped,name:'PRIVATE',attempt:1},
+      {...scoped,name:'PRIVATE',runKey:'prior'},
+    ];
+    const html=render({pending:{...pending,attempt:2,publicDetails:events}});
+    assert.match(html,/Public result/);
+    assert.equal(html.match(/data-kind="tool"/g)?.length,1);
+    assert.doesNotMatch(html,/PRIVATE|data-state="mcp"|data-status="running"/);
+    const real=render({pending:{...pending,attempt:2,publicDetails:[scoped]}});
+    assert.match(real,/data-state="mcp"/);
+    assert.match(real,/data-kind="tool" data-status="running"/);
+    assert.doesNotMatch(real,/PRIVATE_ID/);
+    for (const interruption of [{notice:{kind:'approval',text:'Confirm'}},{outcome:'failed'},{outcome:'success'}]) {
+      const html=render({...interruption,pending:{...pending,attempt:2,publicDetails:[
+        scoped,{...scoped,callId:'done',name:'Earlier result',status:'completed'},
+      ]}});
+      assert.match(html,/Earlier result/);
+      assert.doesNotMatch(html,/data-status="running"|正在回复|dc-activity-dots/);
+    }
+  } finally {
+    if(previous) Object.defineProperty(globalThis,'window',previous);
+    else delete globalThis.window;
+  }
+});
+
+test('a pending image-only reply and its portrait inherit exactly the same approved images', () => {
+  const image={name:'Panel',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
+  const messages=[{id:'a',role:'assistant',content:'',images:Array(4).fill(image)}];
+  for (const [images,count] of [[undefined,4], [[],0], [[image],1], [[{...image,mimeType:'image/svg+xml'}],0]]) {
+    const html=render({messages,pending:{...pending,assistantMessageId:'a',images}});
+    assert.equal(html.match(/class="dc-thumb"/g)?.length??0,count);
+    assert.ok(html.includes('data-state="'+(count?'speaking':'thinking')+'"'));
+    if(count===4) assert.match(html,/data-columns="2"/);
+  }
+  assert.match(render({messages,pending:{...pending,assistantMessageId:'other'}}),/data-state="thinking"/);
+  assert.match(render({messages:[{...messages[0],role:'user'}],pending:{...pending,userMessageId:'a'}}),/data-state="thinking"/);
 });
 
 test('host-approved raster overrides every state, while avatar URLs and SVG are inert', () => {

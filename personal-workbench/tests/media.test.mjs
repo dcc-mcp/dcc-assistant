@@ -69,6 +69,9 @@ test('the scoped stylesheet ships actual gallery, preview, focus and narrow layo
   for(const part of ['.dc-gallery[data-columns="2"]','.dc-preview[open]','.dc-thumb','.dc-preview .dc-stage[data-zoom="true"]','.dc-gallery :focus-visible','.dc-copy']) {
     assert.ok(css.includes('.dcc-personal-workbench '+part),part);
   }
+  assert.match(css,/\.dcc-personal-workbench \.dc-activity-dots > span/);
+  assert.match(css,/@keyframes dc-activity-wave/);
+  assert.doesNotMatch(css,/^\s*\.dc-activity-dots/m);
   assert.match(css,/@container \(max-width: 380px\)/);
 });
 

@@ -1,7 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, Check, ChevronUp, Copy, CornerUpLeft, PanelRightOpen } from 'lucide-react';
 import { CodeCopy, RichMarkdown } from './RichMarkdown.js';
-import { PersonalWorkbenchHeader, StreamExpression, type PersonalWorkbenchHeaderProps } from './PersonalWorkbenchHeader.js';
+import { PersonalWorkbenchHeader, StreamExpression, workbenchState, type PersonalWorkbenchHeaderProps } from './PersonalWorkbenchHeader.js';
+import { isBusyState, personaLabels } from '../../src/brand/portrait.js';
+import type { PersonaState } from '../../src/conversation/Persona.js';
 import { publishedImages, publishedPictures } from '../../src/conversation/images.js';
 import { Gallery } from '../../src/conversation/Gallery.js';
 import { publicReply } from '../../src/presentation.js';
@@ -65,9 +67,12 @@ export interface PersonalWorkbenchThreadProps {
 }
 
 type TurnProps = Pick<PersonalWorkbenchThreadProps, 'onCopy'|'onQuote'|'onReport'> & {
+  liveState?: PersonaState;
+  sessionId?: string;
+  attempt?: number;
   turn: PersonalTurn; showTimestamp: boolean; chatSkin: ChatSkinId; currentSurface: string; reasoningDisplayMode: ReasoningDisplayMode;
 };
-const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
+const TurnItem = memo(function TurnItem({turn, liveState, sessionId, attempt, showTimestamp, chatSkin, currentSurface, reasoningDisplayMode, onCopy, onQuote, onReport}: TurnProps) {
   const [copiedKind, setCopiedKind] = useState<'reply'|'user'|'failed'|null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -174,11 +179,15 @@ const TurnItem = memo(function TurnItem({turn, showTimestamp, chatSkin, currentS
       {/* 2. Assistant Turn — Minimalist Default-Collapsed Activity Trace + Skin-Aware Surface */}
       <div className="space-y-1.5">
         <ActivityTraceDisclosure
+          sessionId={sessionId}
+          runKey={turn.runKey ?? turn.id}
+          attempt={attempt}
           thoughtText={turn.thoughtText ?? ''}
           thoughtDurationSec={turn.thoughtDurationSec ?? ''}
           steps={turn.steps ?? []}
-          streaming={Boolean(turn.streaming)}
-          hasReplyText={Boolean(reply)}
+          streaming={!!liveState && isBusyState(liveState)}
+          stateLabel={liveState && personaLabels[liveState]}
+          hasReplyText={Boolean(reply || replyImages.length)}
           displayMode={reasoningDisplayMode}
         />
 
@@ -253,8 +262,13 @@ export function PersonalWorkbenchThread({turns, host, currentSurface = host?.id 
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = turns.at(-1);
-  const expression = last?.streaming !== true ? 'idle' : last.errorText ? 'failed' :
+  const expression: 'idle' | 'failed' | 'speaking' | 'thinking' = last?.errorText ? 'failed' : last?.streaming !== true ? 'idle' :
     publicReply(last.replyMarkdown).trim() || publishedImages(last.replyImages).length ? 'speaking' : 'thinking';
+  const stream = {state: expression, policy, runKey: last?.runKey, attempt: last?.attempt,
+    ended: !!last && !last.streaming};
+  const identity = isValidElement<PersonalWorkbenchHeaderProps>(header) && header.type === PersonalWorkbenchHeader
+    ? header.props : assistant;
+  const liveState = workbenchState(identity ?? {}, stream);
   useEffect(() => {
     const el = scrollRef.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
@@ -265,7 +279,7 @@ export function PersonalWorkbenchThread({turns, host, currentSurface = host?.id 
       data-dcc-input={surface?.input} data-dcc-density={surface?.density} data-dcc-dock={policy?.dock}
       data-dcc-submit={policy && hostSubmitMode(policy, native?.submitMode)}
       style={surface ? {...surface.style, ...(native ? nativeHostStyle(native) : {})} : undefined}>
-      <StreamExpression.Provider value={{state: expression, policy, runKey: last?.streaming ? last.runKey : undefined}}>
+      <StreamExpression.Provider value={stream}>
         {header === undefined
           ? <PersonalWorkbenchHeader {...(assistant ?? {agentDisplayName:'DCC Buddy'})} /> : header}
       </StreamExpression.Provider>
@@ -314,7 +328,11 @@ export function PersonalWorkbenchThread({turns, host, currentSurface = host?.id 
             {turns.map((turn, idx) => {
               const prevTs = idx > 0 ? turns[idx - 1]?.timestamp : '';
               const showTimestamp = idx === 0 || (Boolean(turn.timestamp) && turn.timestamp !== prevTs);
+              const pending = idx === turns.length - 1 && turn.runKey === identity?.pending?.key
+                ? identity?.pending : undefined;
               return <TurnItem key={turn.id} turn={turn} showTimestamp={showTimestamp} chatSkin={chatSkin}
+                sessionId={identity?.sessionId} attempt={turn.attempt ?? pending?.attempt}
+                liveState={idx === turns.length - 1 && turn.streaming ? liveState : undefined}
                 currentSurface={currentSurface} reasoningDisplayMode={reasoningDisplayMode}
                 onCopy={onCopy} onQuote={onQuote} onReport={onReport} />;
             })}

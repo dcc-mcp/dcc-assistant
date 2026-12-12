@@ -13,7 +13,7 @@ import { publicNotice } from './presentation.js';
 import { AssistantPersona } from './brand/AssistantPersona.js';
 import type { PersonaProps } from './conversation/Persona.js';
 import { motionFor, posterFor } from './brand/motion.js';
-import { assistantProfile, assistantRole, buddyDisplayName, personaState } from './brand/portrait.js';
+import { assistantProfile, assistantRole, buddyDisplayName, personaLabels, personaState } from './brand/portrait.js';
 import { publishedPictures } from './conversation/images.js';
 
 function ThemeButton() {
@@ -53,14 +53,19 @@ export function Assistant({client, motionPreference}: {
       heading.current?.focus({preventScroll: true});
     }
   }, [panel]);
-  const [error, setError] = useState<{instance: string; session?: string} | null>(null);
-  const visibleError = error && error.instance === view.instanceId && error.session === session?.id;
   const pending = session ? view.pending : undefined;
+  const scope = JSON.stringify([view.instanceId, view.agent?.id, session?.id]);
+  const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
+  const [error, setError] = useState<string | null>(null);
+  const visibleError = !notice && error === errorScope;
+  // A terminal snapshot can still carry the last fragment until history catches up.
+  const settled = view.outcome === 'success' || view.outcome === 'failed';
   const state = personaState({
-    pending, sessionId: session?.id,
+    pending: settled ? undefined : pending, sessionId: session?.id, messages: view.messages,
     notice: visibleError ? 'error' : notice?.kind,
     outcome: session && view.outcome,
   });
+  const label = notice || visibleError ? '' : personaLabels[state];
   const portrait = (size: number, active = false) => custom
     ? <img className="dc-assistant-portrait" src={custom.src} alt="" width={size} height={size} />
     : <AssistantPersona key={JSON.stringify([view.instanceId, view.agent?.id, session?.id, profile])}
@@ -77,7 +82,7 @@ export function Assistant({client, motionPreference}: {
         returnFocus.current = true; setPanel('conversation');
       }
     }
-    catch (cause) { setError({instance: view.instanceId, session: session?.id}); throw cause; }
+    catch (cause) { setError(errorScope); throw cause; }
     finally { lock.current = false; setBusy(false); }
   };
   const enabled = !!session && view.canSend && !busy && !pending;
@@ -103,13 +108,14 @@ export function Assistant({client, motionPreference}: {
           <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
           {session && <p className="cm-identity-detail">{session.title || session.id}</p>}
         </div></div>
-        <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}</span>
+        <span role="status" className="cm-connection-status"><Circle size={8} fill="currentColor" className={view.connected ? 'cm-online' : ''} />{view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}</span>
       </header>
       {embedded && session && <HostFields host={view.host} />}
-      <CueMeshThread mode={mode} key={`${view.instanceId}:${session?.id ?? ''}`} messages={session ? view.messages : []} pending={pending}
+      <CueMeshThread mode={mode} key={scope} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
+        runState={state} hasAlert={!!notice || visibleError}
         composerBehavior={embedded && composerBehavior(embedded, enabled, returnToHost)}
         enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
-        canCancel={!!session && view.canCancel && !busy} onSend={text => run({kind:'send', text})}
+        canCancel={!!session && !settled && view.canCancel && !busy} onSend={text => run({kind:'send', text})}
         onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={embedded ? <HostHint host={embedded} /> : null}
         emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} emptyAvatar={portrait(72)} />
     </section>

@@ -35,7 +35,12 @@ Use `notice="approval"` or `notice="error"` for waiting or failure. Supply
 `outcome="success"` only after the host confirms completion. Clear it for a new run.
 Only a running MCP or CUA tool in the current pending snapshot selects a work pet.
 A streaming turn without this snapshot can show thinking or speaking only.
-Never infer a protocol from step descriptions or message text.
+Never infer a protocol from a tool name, title, step description or message text.
+Use a structured running tool with explicit protocol metadata. When retrying,
+bind the current turn and pending snapshot to the same run key and attempt.
+Only the last streaming turn can show activity dots. Approval, failure, a final
+outcome or an idle host suppresses stale running indicators. Clear the old
+outcome before the next run. See the [shared contract](../docs/shared-conversation.md#current-activity-and-retries).
 
 For the active session header, pass `sessionId` on `PersonalWorkbenchHeader` or the
 thread's `assistant` props. The package ships 30 pinned Studio WebPs and matching

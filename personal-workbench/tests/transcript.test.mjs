@@ -42,10 +42,36 @@ test('renders GFM/code and callout from the original renderer, without URI/HTML 
 test('activity summary reflects pending/completed state; steps-only omits notes even in supplied data', () => {
   const data = {...original,steps:[{id:'run',status:'running',text:'inspect Scene',file:{name:'sample.ma'}},{id:'step_mem_layers',status:'done',text:'Internal queue'}],thoughtText:'Publishable note\n\nRuntime confirmed: no', thoughtDurationSec:'3.2'};
   const live=paint([{...data,streaming:true}],{onCopy:()=>{},onQuote:()=>{}});
+  assert.match(live,/class="dc-activity-dots" data-size="compact" aria-hidden="true"/);
+  assert.doesNotMatch(paint([{...data,streaming:false}]),/dc-activity-dots/);
   assert.match(live,/正在核验 inspect Scene/); assert.doesNotMatch(live,/Publishable note|复制回复|引用回复/);
   const expanded=paint([data],{reasoningDisplayMode:'expanded'});
   assert.match(expanded,/已核验 inspect Scene/); assert.match(expanded,/sample\.ma/); assert.match(expanded,/3\.2s/); assert.match(expanded,/Publishable note/); assert.doesNotMatch(expanded,/Internal queue|Runtime confirmed/);
   assert.doesNotMatch(paint([data],{reasoningDisplayMode:'steps_only'}),/Publishable note/);
+});
+
+test('expanded activity preserves the supplied time while hidden or paused and does not disclose run identity', () => {
+  const live = {...original,runKey:'PRIVATE_RUN',attempt:2,streaming:true,thoughtDurationSec:'119.8',
+    steps:[{id:'check',status:'running',text:'inspect Scene'}]};
+  const assistant = {sessionId:'PRIVATE_SESSION',agentDisplayName:'小X',pending:{key:live.runKey,attempt:2}};
+  const props = {assistant,reasoningDisplayMode:'expanded'};
+  const active = paint([live],props);
+  assert.match(active,/2m 0s/);
+  assert.match(active,/dc-activity-dots/);
+  assert.doesNotMatch(active,/PRIVATE_|1m 60s/);
+  const paused = paint([live],{...props,assistant:{...assistant,notice:'approval'}});
+  assert.match(paused,/2m 0s/);
+  assert.doesNotMatch(paused,/dc-activity-dots|personal-spin/);
+  const old=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try {
+    Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
+    const hidden = paint([live],props);
+    assert.match(hidden,/2m 0s/);
+    assert.doesNotMatch(hidden,/dc-activity-dots|personal-spin/);
+  } finally {
+    if(old) Object.defineProperty(globalThis,'document',old);
+    else delete globalThis.document;
+  }
 });
 
 test('empty and error displays never create an agent or conversation, and native controls have no capability by default', () => {

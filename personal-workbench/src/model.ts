@@ -15,6 +15,7 @@ export interface PersonalTurn {
   id: string;
   /** Optional authoritative binding for a live turn, independent of the presentation ID. */
   runKey?: string;
+  attempt?: number;
   userText?: string;
   userImages?: readonly PublishedImage[];
   replyImages?: readonly PublishedImage[];

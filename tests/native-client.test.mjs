@@ -113,6 +113,29 @@ test('a refresh before dispatch can revoke a capability, and teardown ignores de
   dispose();
 });
 
+test('cancel rechecks attempt after an in-flight read, including missing and zero generations', async t => {
+  for (const [previous,next,allowed] of [[2,3,false],[0,undefined,false],[undefined,0,false],[2,2,true],[undefined,undefined,true]]) {
+    const running=attempt=>snapshot({pending:{key:'same',input:'ok',text:'',attempt},canCancel:true});
+    const gate=Promise.withResolvers();
+    let reads=0;
+    const sent=[];
+    const {client,dispose}=fixture(t,async()=>++reads===1?running(previous):gate.promise,async intent=>sent.push(intent));
+    const stop=client.subscribe(()=>{});
+    await nextTick();
+    const rendered=client.getSnapshot();
+    stop();
+    client.subscribe(()=>{});
+    await nextTick();
+    const cancel=act(client,rendered,{kind:'cancel'});
+    assert.equal(sent.length,0);
+    gate.resolve(running(next));
+    if (allowed) await cancel;
+    else await assert.rejects(cancel);
+    assert.deepEqual(sent,allowed?[{type:'cancel',sessionId:'one',runKey:'same'}]:[]);
+    dispose();
+  }
+});
+
 test('matching appearance follows the host, never an unrelated surface or an arbitrary focus command', async t => {
   const focus=[];
   const bridge={
