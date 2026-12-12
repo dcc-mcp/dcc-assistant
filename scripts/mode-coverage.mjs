@@ -234,7 +234,8 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await keyboardCycle('disconnected-chat', 'conversation');
 
   await wide(); await page.goto(base + 'fixture.html'); await text('描述任务，开始对话').waitFor();
-  assert.ok(await fresh.isEnabled() && await historyNew.isEnabled());
+  // The responsive layout exposes one new-chat action: the sidebar when history is visible.
+  await absent(fresh); assert.ok(await historyNew.isEnabled());
   await capture('connected-idle-wide');
   await action('Inspect scoped 0.1.2 inputs without submitting', async () => {
     await scenario('composer');
@@ -312,7 +313,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   });
   await action('Send once using the button', async () => { await send.click(); await running.waitFor();
     assert.deepEqual(await nextReceipt('send', 1), { kind:'send', instance:'test-instance', session:'a', text:prompt }); });
-  assert.equal(await running.count(), 1); assert.ok(await stop.isEnabled() && await fresh.isDisabled() && await historyNew.isDisabled()); await absent(send);
+  assert.equal(await running.count(), 1); assert.ok(await stop.isEnabled() && await historyNew.isDisabled()); await absent(fresh); await absent(send);
   const waiting = await capture('simple-pending-no-text');
   assert.equal(waiting.animations.length, 1);
   assert.equal(waiting.animations[0].hiddenFromAT, 'true');
