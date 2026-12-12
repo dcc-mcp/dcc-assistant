@@ -253,6 +253,16 @@ export function selectionError(source: ComposerSource | undefined, selection: Co
 
 export class ComposerInputError extends Error {}
 
+/**
+ * Workspace and composer are independent host capabilities. A turn that carries only a
+ * workspace (no Skill, attachment, reference, handoff or inspection) needs no composer source.
+ */
+function isWorkspaceOnlyContext(context: TurnContext): boolean {
+  const empty = (value: unknown) => value === undefined || (Array.isArray(value) && value.length === 0);
+  return context.workspaceId !== undefined && empty(context.attachments) && empty(context.skillIds) &&
+    empty(context.referenceSessionIds) && !hasHandoff(context) && context.inspection === undefined;
+}
+
 function checkMessageSize(text: string, choice?: HandoffChoice) {
   if (choice?.kind === 'target') {
     const problem = handoffTextError(text);
@@ -283,6 +293,14 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
   if (context === undefined) {
     if (latest) checkMessageSize(text);
     return;
+  }
+  // A workspace-only turn is valid even when the host exposes no composer at all.
+  if (isWorkspaceOnlyContext(context)) {
+    const workspace = checkedWorkspaceField(context.workspaceId);
+    if (!workspace) throw new ComposerInputError('本地工作区已失效，请重新选择。');
+    checkMessageSize(text);
+    // Reconstruct a clean record: never forward untrusted extra fields.
+    return {attachments: [], skillIds: [], referenceSessionIds: [], workspaceId: workspace};
   }
   if (!latest || !rendered) throw new ComposerInputError('宿主已停用本轮上下文，请移除已选项。');
   const {attachments, skillIds, referenceSessionIds} = context;

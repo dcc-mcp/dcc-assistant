@@ -65,6 +65,10 @@ export function scoped(client: AssistantClient | undefined, view: ViewState): Vi
 export function currentSession(view: ViewState) {
   return view.connected && view.sessionId ? view.sessions.find(s => s.id === view.sessionId && s.agent_id === view.agent?.id) : undefined;
 }
+/** A host able to change a workspace in either direction owns workspace mode isolation. */
+export function canManageWorkspace(client: AssistantClient | undefined) {
+  return !!client && (!!client.chooseWorkspace || !!client.clearWorkspace);
+}
 export function sameRun(a?: RunIdentity, b?: RunIdentity) {
   return !!a && !!b && validRun(a) && validRun(b) && a.key === b.key && a.attempt === b.attempt;
 }

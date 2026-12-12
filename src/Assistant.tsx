@@ -3,7 +3,7 @@ import { Circle, Moon, Plus, Sun } from 'lucide-react';
 import { AgentWorkspace, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
-import { act, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
+import { act, canManageWorkspace, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
 
 import { useConversationMode } from './conversation-mode.js';
 import { readingScales, useReadingScale } from './reading-scale.js';
@@ -46,7 +46,9 @@ export function Assistant({client, motionPreference}: {
   const profile = assistantProfile(view.agent ?? {}, embedded?.policy);
   const role = assistantRole(view.agent?.role, embedded?.policy);
   const displayName = buddyDisplayName(view.agent?.name);
-  const [mode, chooseMode] = useConversationMode(!!client?.chooseWorkspace);
+  // A different live panel must not flip this conversation into coding mode while a
+  // workspace may be attached, whether the host picks, clears, or both.
+  const [mode, chooseMode] = useConversationMode(canManageWorkspace(client));
   const [panel, setPanel] = useState<AgentWorkspacePanel>('conversation');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
