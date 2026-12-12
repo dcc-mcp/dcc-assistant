@@ -5,6 +5,8 @@ export interface HostProgress {
   instanceId: string;
   sessionId: string;
   runKey: string;
+  /** Required only when HostTransport.progressAttempts is true. */
+  attempt?: number;
   text?: string;
   refresh?: boolean;
 }
@@ -18,6 +20,9 @@ export class ReplyStream {
   private lastFull = 0;
   private misses = 0;
   private fallback = false;
+  private attempts = false;
+
+  constructor(attempts = false) { this.attempts = attempts; }
 
   reset() {
     this.lastFull = 0;
@@ -39,9 +44,10 @@ export class ReplyStream {
 
   private eligible(view: ViewState) {
     // Older native frames do not carry a retry generation. If the host uses
-    // attempts, insist on the full run identity in its regular snapshots.
+    // attempts, only generation-capable hosts with an explicit third argument
+    // may use partial reads. Every accepted frame is matched below.
     return !this.fallback && view.connected && !!view.sessionId && !!view.pending?.key &&
-      view.pending.attempt == null && !view.outcome;
+      (this.attempts || view.pending.attempt == null) && !view.outcome;
   }
 
   canRead(view: ViewState) {
@@ -65,6 +71,13 @@ export class ReplyStream {
         (frame.refresh !== undefined && typeof frame.refresh !== 'boolean') ||
         (frame.text !== undefined && (typeof frame.text !== 'string' || frame.text.length > MAX_TEXT_UNITS))) {
       this.fallback = true;
+      return null;
+    }
+    // A late fragment from the preceding retry requires a full read. Preserve
+    // streaming support for the current attempt after that reconciliation.
+    if (this.attempts && frame.attempt !== turn.attempt) {
+      if (!Number.isSafeInteger(frame.attempt) || frame.attempt! < 0 ||
+          turn.attempt == null || frame.attempt! > turn.attempt) this.fallback = true;
       return null;
     }
     const changed = frame.text !== undefined && frame.text !== turn.text;

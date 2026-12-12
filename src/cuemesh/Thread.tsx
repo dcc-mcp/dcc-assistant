@@ -58,7 +58,7 @@ export default function CueMeshThread({ mode, messages, pending, sessionId, runS
   renderAssistantExtension?: (messageId: string) => ReactNode;
   activity?: ReactNode;
 }) {
-  const context = useComposerContext(composer);
+  const context = useComposerContext(composer, sessionId);
   const {references, files, skill, choice, sending, issue} = context;
   const disabled = !(inputEnabled ?? enabled) || sending || !!pending;
   const canSubmit = enabled && !sending && !issue;

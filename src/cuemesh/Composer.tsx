@@ -3,8 +3,8 @@ import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
   acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
-  maxAttachments, maxReferences, maxTextPreview, prepareTurn, selectionError, textAccept,
-  type ComposerSource, type TurnContext,
+  inspectionKind, inspectionLabels, maxAttachments, maxReferences, maxTextPreview, prepareTurn,
+  selectionError, textAccept, type ComposerSource, type TurnInspection, type TurnContext,
 } from '../composer.js';
 import {
   expiredHandoff, findHandoff, handoffConflict, handoffIds, incomingScope, sameHandoff, targetScope,
@@ -13,10 +13,11 @@ import {
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
 import { composingKey } from '../agent-ui/composer-targets.js';
 
-export function useComposerContext(source: ComposerSource | undefined) {
+export function useComposerContext(source: ComposerSource | undefined, sessionId?: string) {
   const [files, setFiles] = useState<File[]>([]);
   const [references, setReferences] = useState<string[]>([]);
   const [skill, setSkill] = useState<string>();
+  const [inspection, setInspection] = useState<TurnInspection>({});
   const [choice, setChoice] = useState<HandoffChoice>();
   const [expired, setExpired] = useState(false);
   const [delivery, setDelivery] = useState<{label: string; previousId?: string}>();
@@ -27,17 +28,22 @@ export function useComposerContext(source: ComposerSource | undefined) {
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const current = useRef(source);
+  const scope = useRef(sessionId);
   const submitting = useRef(false);
   const revoked = useRef(false);
   useLayoutEffect(() => {
     current.current = source;
+    if (scope.current !== sessionId) {
+      scope.current = sessionId;
+      setInspection({});
+    }
     // Once withdrawn, a selection must be explicitly replaced or removed.
     if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, handoffIds(choice)))) {
       revoked.current = true;
       setExpired(true);
     }
     return () => { current.current = undefined; };
-  }, [source, choice]);
+  }, [source, choice, sessionId]);
 
   function add(incoming: FileList | File[]) {
     if (!source || sending || !incoming.length) return;
@@ -90,10 +96,22 @@ export function useComposerContext(source: ComposerSource | undefined) {
   }
 
   function selectSkill(id: string) {
-    if (!sending && choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) setSkill(id);
+    if (!sending && choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) {
+      setSkill(previous => {
+        if (previous !== id) setInspection({});
+        return id;
+      });
+    }
   }
 
-  const selection = {files, references, skill, ...handoffIds(choice)};
+  const activeInspection = inspectionKind(source?.capabilities.skills.find(item => item.id === skill));
+  const inspectionValue = Object.fromEntries(Object.entries(inspection).filter(([, value]) => typeof value === 'string' && value.trim()));
+  const imageAttached = files.some(isReferenceImage);
+  const inspectionIssue = activeInspection === 'modelViews' && imageAttached
+    ? '模型多视图与参考图不能在同一轮使用。' : undefined;
+  const selection = {files, references, skill,
+    ...(activeInspection && Object.keys(inspectionValue).length ? {inspection: inspectionValue} : {}),
+    ...handoffIds(choice)};
   const issue = expired ? expiredHandoff : selectionError(source, selection);
 
   async function send(text: string, submit: (text: string, ctx?: TurnContext) => Promise<void>, requestedSkill = skill) {
@@ -103,7 +121,10 @@ export function useComposerContext(source: ComposerSource | undefined) {
     setSending(true);
     try {
       if (issue) throw new ComposerInputError(issue);
-      const context = await prepareTurn(text, {...selection, skill: requestedSkill}, () => revoked.current ? undefined : current.current, choice);
+      if (inspectionIssue) throw new ComposerInputError(inspectionIssue);
+      const context = await prepareTurn(text, {...selection, skill: requestedSkill,
+        ...(requestedSkill === skill && Object.keys(inspectionValue).length ? {inspection: inspectionValue} : {})},
+      () => revoked.current ? undefined : current.current, choice);
       await submit(text, context);
       if (choice?.kind === 'target') {
         setDelivery({label: choiceLabel(choice), previousId: receiptId});
@@ -112,6 +133,7 @@ export function useComposerContext(source: ComposerSource | undefined) {
       setFiles([]);
       setReferences([]);
       setSkill(undefined);
+      setInspection({});
     } catch (cause) {
       setError(cause instanceof ComposerInputError ? cause.message : choice?.kind === 'target'
         ? '未确认投递。请核对目标和最近的交接回执后重试。' : '未能发送。请检查会话连接后重试。');
@@ -128,6 +150,11 @@ export function useComposerContext(source: ComposerSource | undefined) {
     removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
     removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },
     removeSkill: () => { setSkill(undefined); setError(undefined); },
+    inspection, inspectionKind: activeInspection, inspectionIssue,
+    setInspectionValue: (field: 'nodeName' | 'attribute', value: string) => {
+      if (sending || !activeInspection || (field === 'attribute' && activeInspection !== 'structure')) return;
+      setInspection(previous => ({...previous, [field]: value}));
+    },
   };
 }
 
@@ -187,6 +214,17 @@ export function ComposerSelections({source, draft, disabled}: ComposerProps) {
           </span>;
         })}
       </div>}
+    {draft.inspectionKind && <div className="cm-inspection" aria-label="场景证据">
+      <p role="status">{inspectionLabels[draft.inspectionKind]}</p>
+      <label>节点名（可选）<input aria-label="场景节点名" maxLength={512} disabled={disabled || !!draft.choice}
+        value={draft.inspection.nodeName ?? ''} placeholder="留空表示当前选中对象"
+        onChange={event => draft.setInspectionValue('nodeName', event.target.value)} /></label>
+      {draft.inspectionKind === 'structure' && <label>属性（可选）<input aria-label="场景属性" maxLength={512}
+        disabled={disabled || !!draft.choice} value={draft.inspection.attribute ?? ''}
+        placeholder="留空表示只取结构"
+        onChange={event => draft.setInspectionValue('attribute', event.target.value)} /></label>}
+    </div>}
+    {draft.inspectionIssue && <p className="cm-composer-error" role="alert">{draft.inspectionIssue}</p>}
     {draft.error && <p className="cm-composer-error" ref={alert} role="alert">{draft.error}</p>}
     {choice && !draft.expired && <div className="cm-handoff-info" role="status">
       {choice.kind === 'handoff' && choice.item.detail && <div>{choice.item.detail}</div>}
