@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {setImmediate as flush} from 'node:timers/promises';
 import {createHostClient} from '../.test-build/native-client.js';
-import {act} from '../.test-build/client.js';
+import {act, canManageWorkspace} from '../.test-build/client.js';
+import {checkedTurn} from '../.test-build/composer.js';
 import {checkedWorkspace, workspaceCapability} from '../.test-build/workspace.js';
 import {createElement} from 'react';
 import {build} from 'vite';
@@ -39,6 +40,43 @@ test('coding mode survives both dispatch checks, while simple mode cannot send a
   await act(api.client,view,{kind:'send',text:'read',context,mode:'coding'});
   assert.deepEqual(dispatched,[{type:'send',mode:'coding',sessionId:'one',text:'read',context}]);
   assert.ok(!JSON.stringify(dispatched).includes(workspace.label));
+});
+
+test('a workspace-only turn passes checkedTurn even when the host exposes no composer', async t => {
+  // `workspace` and `composer` are independent capabilities: a workspace-capable host
+  // need not supply a composer source. A selected workspace must still be sendable.
+  const dispatched = [];
+  const api = createHostClient(instance, {
+    read: async () => snapshot({workspace: {supported:true, selected:workspace}}),
+    dispatch: async intent => dispatched.push(intent),
+    chooseWorkspace: async () => {},
+    clearWorkspace: async () => {},
+  }, {surface:'maya'});
+  t.after(api.dispose);
+  api.client.subscribe(()=>{});
+  await flush();
+  const view = api.client.getSnapshot();
+  const context = {referenceSessionIds:[], skillIds:[], attachments:[], workspaceId:workspace.id};
+  await act(api.client, view, {kind:'send', text:'read', context, mode:'coding'});
+  assert.deepEqual(dispatched, [{type:'send', mode:'coding', sessionId:'one', text:'read', context}]);
+
+  // Direct check of the dispatch boundary with no composer source at all. Extra fields
+  // are not forwarded: the return value is rebuilt as a clean context record.
+  const preserved = {referenceSessionIds:[], skillIds:[], attachments:[], workspaceId:workspace.id};
+  const clean = {attachments:[], skillIds:[], referenceSessionIds:[], workspaceId:workspace.id};
+  assert.deepEqual(checkedTurn('read', {...preserved, extra:'untrusted'}, undefined, undefined), clean);
+  // A workspace id entering through a composer context is still validated as a UUID.
+  assert.throws(() => checkedTurn('read', {...preserved, workspaceId:'not-a-uuid'}, undefined, undefined), /工作区/);
+});
+
+test('any workspace-capable host isolates live mode changes, including clear-only hosts', () => {
+  const base = {instanceId:instance, getSnapshot:() => snapshot(), subscribe:() => () => {},
+    send:async()=>{}, cancel:async()=>{}, createSession:async()=>{}, openSession:async()=>{}};
+  assert.equal(canManageWorkspace(undefined), false);
+  assert.equal(canManageWorkspace(base), false);
+  assert.equal(canManageWorkspace({...base, chooseWorkspace:async()=>{}}), true);
+  assert.equal(canManageWorkspace({...base, clearWorkspace:async()=>{}}), true);
+  assert.equal(canManageWorkspace({...base, chooseWorkspace:async()=>{}, clearWorkspace:async()=>{}}), true);
 });
 
 test('workspace advertisement is strict and only a valid selected directory is exposed', () => {

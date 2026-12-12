@@ -90,22 +90,32 @@ test('unknown inspection values in host capability are dropped from the projecti
   assert.equal(projected.skills[0].inspection, undefined);
 });
 
-test('changing the selected Skill or session clears prior inspection input', () => {
+test('changing the selected Skill clears inspection input entered under the previous Skill', () => {
   let draft;
+  const phases = [];
   function Draft() {
     const [index, setIndex] = useState(0);
-    draft = useComposerContext(source, index < 2 ? 'one' : 'two');
+    draft = useComposerContext(source, 'one');
+    // Snapshot each render so the test proves the value existed before it was reset.
+    phases.push({index, kind: draft.inspectionKind, inspection: {...draft.inspection}});
     if (index === 0) {
+      // Activate the Skill first; setInspectionValue is a no-op while no Skill is active.
       draft.selectSkill(structure.id);
-      draft.setInspectionValue('nodeName', 'pCube1');
       setIndex(1);
     } else if (index === 1) {
-      draft.selectSkill(views.id);
+      // The structure Skill is now effective, so the value is actually recorded.
+      draft.setInspectionValue('nodeName', 'pCube1');
       setIndex(2);
+    } else if (index === 2) {
+      draft.selectSkill(views.id);
+      setIndex(3);
     }
     return null;
   }
   renderToStaticMarkup(createElement(Draft, {}));
+  const active = phases.find(phase => phase.index === 2);
+  assert.equal(active.kind, 'structure');
+  assert.deepEqual(active.inspection, {nodeName: 'pCube1'});
   assert.deepEqual(draft.inspection, {});
   assert.equal(draft.inspectionKind, 'modelViews');
 });
