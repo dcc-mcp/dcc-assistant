@@ -205,24 +205,30 @@ function usePendingId(sessionId: string | undefined, pending: AgentPendingTurn |
 export function useThreadMessages({messages, pending, sessionId, runBusy = true}:
   Pick<AgentThreadProps, 'messages' | 'pending' | 'sessionId' | 'runBusy'>) {
   const pendingId = usePendingId(sessionId, pending);
-  return useMemo<ThreadMessageLike[]>(() => {
+  const {userMessageId, assistantMessageId, inputImages} = pending ?? {};
+  // A text delta only invalidates the current turn. Keep the projected
+  // history stable so large threads do not reparse every prior message.
+  const history = useMemo(() => {
     // Explicit host IDs, never content equality, identify persisted portions of a pending turn.
     const seen = new Set<string>();
     let nextReply = 1;
-    // A pending turn whose host omitted optional details inherits the published details of
-    // the matching persisted message; an explicit empty array still clears them.
-    const persisted = pending?.assistantMessageId && pending.publicDetails === undefined
-      ? messages.find((message) => message.role === "assistant" && message.id === pending.assistantMessageId)
+    const persisted = assistantMessageId
+      ? messages.find((message) => message.role === "assistant" && message.id === assistantMessageId)
       : undefined;
     const items = messages.flatMap((message): ThreadMessageLike[] => {
       if (message.role !== "user" && message.role !== "assistant") return [];
-      if (seen.has(message.id) || (pending?.assistantMessageId === message.id && message.role === 'assistant')) return [];
+      if (seen.has(message.id) || (assistantMessageId === message.id && message.role === 'assistant')) return [];
       seen.add(message.id);
       return [{ id: message.id, role: message.role, content: message.role === 'assistant' ? publicReply(message.content) : message.content,
         createdAt: message.createdAt,
-        metadata: { custom: { source: message.source, pictures: publishedPictures(message.role === 'user' && pending?.userMessageId === message.id && pending.inputImages !== undefined
-          ? pending.inputImages : message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails, sessionId) : undefined } } }];
+        metadata: { custom: { source: message.source, pictures: publishedPictures(message.role === 'user' && userMessageId === message.id && inputImages !== undefined
+          ? inputImages : message.images), ordinal: message.role === 'assistant' ? nextReply++ : undefined, publicDetails: message.role === 'assistant' ? approvedDetails(message.publicDetails, sessionId) : undefined } } }];
     });
+    return {items, seen, nextReply, persisted};
+  }, [messages, sessionId, userMessageId, assistantMessageId, inputImages]);
+  return useMemo<ThreadMessageLike[]>(() => {
+    const {seen, nextReply, persisted} = history;
+    const items = pending ? history.items.slice() : history.items;
     if (pending) {
       // assistant-ui exposes message IDs in the DOM. Keep private run keys out of them.
       const localId = (role: 'user' | 'assistant') => {
@@ -234,7 +240,8 @@ export function useThreadMessages({messages, pending, sessionId, runBusy = true}
         { id: pending.userMessageId ?? localId('user'), role: "user", content: pending.input,
           createdAt: pending.createdAt,
           metadata: { custom: { source: pending.source, pictures: publishedPictures(pending.inputImages) } } });
-      const details = currentDetails(pending, sessionId, persisted?.publicDetails);
+      const details = currentDetails(pending, sessionId,
+        pending.publicDetails === undefined ? persisted?.publicDetails : undefined);
       // Retain published results while the host holds the last snapshot for approval or settlement.
       const display = runBusy ? details : details.filter(d => d.kind === 'summary' || d.status !== 'running');
       items.push({ id: pending.assistantMessageId ?? localId('assistant'), role: "assistant", content: publicReply(pending.text),
@@ -243,7 +250,7 @@ export function useThreadMessages({messages, pending, sessionId, runBusy = true}
       );
     }
     return items;
-  }, [messages, pending, sessionId, pendingId, runBusy]);
+  }, [history, messages, pending, sessionId, pendingId, runBusy]);
 }
 
 // CEF 90 has ResizeObserver but no container queries. A shallow pane can overlap

@@ -2,6 +2,7 @@ import { currentSession, offline, sameRun, scoped, sendContext, type AssistantCl
 import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
+import { ReplyStream, type HostProgress } from './reply-stream.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
 export type HostIntent =
@@ -12,6 +13,8 @@ export type HostIntent =
 
 export interface HostTransport {
   read(): Promise<ViewState>;
+  /** Read-only, scoped to a turn already observed in an authoritative snapshot. */
+  readProgress?(sessionId: string, runKey: string): Promise<HostProgress | null>;
   dispatch(intent: HostIntent): Promise<unknown>;
   /** Optional separate host capability. Never sent through the four-intent bridge. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
@@ -77,6 +80,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let writing = false;
   let reading: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const replies = new ReplyStream();
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
     if (closed || sameData(next, snapshot)) return;
@@ -86,18 +90,39 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   const schedule = () => {
     clearTimeout(timer);
     if (closed || writing || !listeners.size) return;
-    timer = setTimeout(() => void refresh(), snapshot.pending ? 350 : snapshot.connected ? 1600 : 3000);
+    const delay = replies.delay(snapshot, !!bridge.readProgress);
+    timer = setTimeout(() => void refresh(true), delay);
   };
-  function refresh(): Promise<void> {
+  function refresh(incremental = false): Promise<void> {
     if (closed) return Promise.resolve();
     if (reading) return reading;
     clearTimeout(timer);
     reading = Promise.resolve().then(async () => {
       if (closed) return;
       try {
+        // One bridge read at a time, including cancellation and handoff.
+        // Only the timer can use the light path. Every action still settles
+        // against a fresh, authoritative snapshot.
+        if (incremental && bridge.readProgress && replies.canRead(snapshot)) {
+          const {sessionId, pending} = snapshot;
+          const frame = await bridge.readProgress(sessionId!, pending!.key).catch(() => null);
+          if (closed || !listeners.size) return;
+          const update = replies.accept(snapshot, frame);
+          if (update) {
+            if (snapshot !== update) publish(update);
+            if (!frame?.refresh) return;
+          }
+        }
         const value = await bridge.read();
-        if (!closed) publish(nativeView(client, surface, options.appearance, value));
-      } catch { publish(offline()); }
+        if (!closed) {
+          const next = nativeView(client, surface, options.appearance, value);
+          replies.observe(snapshot, next);
+          publish(next);
+        }
+      } catch {
+        replies.reset();
+        publish(offline());
+      }
     }).finally(() => { reading = undefined; schedule(); });
     return reading;
   }

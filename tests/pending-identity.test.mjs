@@ -22,6 +22,22 @@ function project(frames) {
   return outputs;
 }
 
+test('text-only updates reuse every projected history entry and preserve the active reply id', () => {
+  const messages = Array.from({length:100}, (_,index) => ({
+    id:'saved-' + index, role:'assistant', content:'Earlier answer ' + index,
+  }));
+  const [start, delta, completed] = project([
+    frame(run,'one',messages),
+    frame({...run,text:'首段'},'one',messages),
+    frame(undefined,'one',[...messages,{id:'final',role:'assistant',content:'首段以及后续内容'}]),
+  ]);
+  for (const [index] of messages.entries()) assert.equal(start[index],delta[index]);
+  assert.equal(start.at(-1).id,delta.at(-1).id);
+  assert.equal(delta.at(-1).content,'首段');
+  assert.equal(completed.at(-1).id,'final');
+  assert.equal(completed.length,101);
+});
+
 test('back-to-back runs and retries replace both local message owners, streaming keeps them', () => {
   const next = {...run,key:'PRIVATE_KEY_B'};
   const retry = {...next,attempt:1};

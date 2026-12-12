@@ -58,6 +58,41 @@ Plain sends keep the original `{type:'send', sessionId, text}` shape. Contextual
 
 Both directions require the full registered instance UUID. The UI checks the peer UUID, DCC type and PID, and verifies the incoming target and record digest. It discards legacy note text. The broker resolves the opaque handle and enforces expiry and ownership. An incoming record never starts a run by itself. A changed or withdrawn selection blocks submission until the user clears or replaces it. No selection changes the mounted host.
 
+## Incremental replies
+
+Starting with web 0.1.3, a host can provide a read-only
+`readProgress(sessionId, runKey)` beside `read()` and `dispatch(intent)`.
+The native side owns its cursor, grant and worker. It reads the selected
+session's approved `prompt.delta` events in sequence and only returns the
+current run's cumulative public reply. It can omit `text` when nothing
+changed. Never put a bearer, tool arguments, raw events or a model's private
+reasoning into the web document.
+
+```ts
+type HostProgress = {
+  instanceId: string
+  sessionId: string
+  runKey: string
+  text?: string
+  refresh?: boolean
+}
+```
+
+The client renders the first available text and preserves the previous
+messages while later fragments arrive. It never replays a completed answer
+one character at a time. A terminal frame sets `refresh` to reconcile the
+reply with persisted history. A missing, foreign or invalid frame falls back
+to the full snapshot. Runs carrying an explicit retry generation use full
+snapshots until the transport can match that generation as well.
+
+Only one read can be outstanding. During active output, the client requests
+the next frame after 32 ms and backs off to 128 ms across empty reads. It
+also refreshes the full view about every 1.2 seconds. Idle, hidden and
+disconnected panels use slower checks. These are scheduling targets. Model
+startup, tool latency and the host event loop affect wall-clock delivery.
+Unsubscribe when the surface is hidden permanently and call the returned
+unmount function when the native document closes.
+
 ## Desktop integration
 
 The shared [theme functions](../src/conversation/HostTheme.ts) have no runtime imports. Import [host.css](../src/conversation/host.css) after the normal conversation stylesheet in the host wrapper. Both files are picked up by the existing local conversation sync. The static Assistant ZIP already bundles the CSS.

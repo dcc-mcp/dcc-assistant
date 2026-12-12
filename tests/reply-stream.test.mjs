@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {setImmediate as flush} from 'node:timers/promises';
+import {createHostClient} from '../.test-build/native-client.js';
+import {ReplyStream} from '../.test-build/reply-stream.js';
+import {offline} from '../.test-build/client.js';
+
+const instanceId = 'ec9939ea-048b-46c0-8aa5-0908480ea785';
+const sessionId = 'thread-a';
+const runKey = 'run-a';
+const frame = {instanceId, sessionId, runKey};
+const current = (patch = {}) => ({
+  connected: true, instanceId, sessionId, agent: {id:'dcc-assistant'},
+  sessions: [{id:sessionId,agent_id:'dcc-assistant',updated_at:''}],
+  messages: [{role:'user', id:'user', content:'test'}],
+  pending:{key:runKey, input:'test', text:'', userMessageId:'user'},
+  canSend:false, canCreate:false, canCancel:true, ...patch,
+});
+
+async function start(t, bridge) {
+  t.mock.timers.enable({apis:['Date','setTimeout'], now:1000});
+  const handle = createHostClient(instanceId,bridge,{surface:'maya'});
+  t.after(handle.dispose);
+  const seen = [];
+  const stop = handle.client.subscribe(() => seen.push(handle.client.getSnapshot()));
+  await flush();
+  return {...handle, seen, stop, tick:async ms=>{ t.mock.timers.tick(ms); await flush(); }};
+}
+
+test('streams the real cumulative text before final history, with one read for quiet ticks', async t => {
+  let full = 0;
+  const values = [{text:'蓝'}, {}, {text:'蓝色△'}, {text:'蓝色△。',refresh:true}];
+  const {client,seen,tick,stop} = await start(t,{
+    async read() {
+      if (++full === 1) return current();
+      return current({pending:undefined,canSend:true,canCancel:false,
+        messages:[{id:'done',role:'assistant',content:'蓝色△。'}]});
+    },
+    async readProgress(id,key) {
+      assert.equal(id,sessionId); assert.equal(key,runKey);
+      return {...frame,...values.shift(),canSend:true,agent:{id:'not-the-owner'}};
+    },async dispatch() {},
+  });
+  await tick(32);
+  assert.equal(client.getSnapshot().pending.text,'蓝');
+  assert.equal(client.getSnapshot().canSend,false);
+  assert.equal(client.getSnapshot().agent.id,'dcc-assistant');
+  assert.equal(seen[0].messages,seen[1].messages);
+  await tick(32);
+  assert.equal(seen.length,2);
+  await tick(48);
+  assert.equal(client.getSnapshot().pending.text,'蓝色△');
+  assert.equal(full,1);
+  await tick(32);
+  assert.deepEqual(seen.map(s=>s.pending?.text),['','蓝','蓝色△','蓝色△。',undefined]);
+  assert.equal(client.getSnapshot().messages[0].id,'done');
+  assert.equal(full,2);
+  stop(); await tick(4000); assert.equal(full,2);
+});
+
+test('ignores foreign, malformed and unsupported frames, then recovers authoritatively', async t => {
+  let reads = 0, polls = 0;
+  const {client,tick,seen} = await start(t,{
+    async read(){ reads++; return current(); },
+    async readProgress(){ polls++; return {...frame,instanceId:'wrong',text:'foreign'}; },
+    async dispatch() {},
+  });
+  await tick(32);
+  assert.equal(reads,2); assert.equal(polls,1);
+  assert.equal(client.getSnapshot().pending.text,'');
+  assert.equal(seen.length,1);
+  await tick(300); assert.equal(polls,1);
+  for (const bad of [null, {...frame,sessionId:'wrong'}, {...frame,runKey:'wrong'},
+                     {...frame,text:'x'.repeat(65537)}, {...frame,refresh:1}, {...frame,text:12}]) {
+    const flow = new ReplyStream();
+    flow.observe(offline(),current());
+    assert.equal(flow.accept(current(),bad),null);
+    assert.equal(flow.canRead(current()),false);
+  }
+});
+
+test('a full read reconciles stalled and missed terminal events without an unbounded poll loop', async t => {
+  let full=0,polls=0;
+  const {client,tick}=await start(t,{
+    async read(){return ++full===1 ? current() : current({pending:undefined,canSend:true});},
+    async readProgress(){polls++; return frame;}, async dispatch(){},
+  });
+  for(let i=0;i<120;i++) await tick(10);
+  assert.ok(polls>=8 && polls<=14, String(polls));
+  assert.equal(full,2);
+  assert.equal(client.getSnapshot().pending,undefined);
+  await tick(1000); assert.equal(full,2);
+});
+
+test('late progress cannot overwrite a closed panel or queue additional reads', async t => {
+  let requests=0;
+  const gate=Promise.withResolvers();
+  const {client,dispose,tick,seen}=await start(t,{
+    async read(){return current();},
+    readProgress(){ requests++; return gate.promise; }, async dispatch(){},
+  });
+  await tick(32); await tick(2000); assert.equal(requests,1);
+  dispose(); gate.resolve({...frame,text:'late'}); await flush();
+  assert.equal(seen.length,1);
+  assert.equal(client.getSnapshot(),offline());
+});
+
+test('legacy transports use bounded busy polling and attempt-aware runs use complete snapshots', async t => {
+  let full=0;
+  const {client,tick}=await start(t,{
+    async read(){full++; return current({pending:{key:runKey,text:String(full),input:'test',attempt:1}});},
+    async readProgress(){assert.fail('legacy frame cannot identify the retry attempt');},
+    async dispatch(){},
+  });
+  await tick(79); assert.equal(full,1);
+  await tick(1); assert.equal(full,2);
+  assert.equal(client.getSnapshot().pending.text,'2');
+  assert.equal(new ReplyStream().delay(current(),false),80);
+});
+
+test('a rejected progress read does not lose the active session or resend the prompt', async t => {
+  let reads=0;
+  const {client,tick}=await start(t,{
+    async read(){reads++; return current();},
+    async readProgress(){throw new Error('transport not supported');},
+    async dispatch(){assert.fail('no writes during recovery');},
+  });
+  await tick(32);
+  assert.equal(reads,2);
+  assert.equal(client.getSnapshot().connected,true);
+});
