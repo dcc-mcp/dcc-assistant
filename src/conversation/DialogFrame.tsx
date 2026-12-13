@@ -38,12 +38,12 @@ export function AssistantReplyFrame({identity, children, actions, className}: Fr
   </div>;
 }
 
-export function ComposerFrame({children, toolbar, actions, disabled, className}: Frame & {
-  toolbar?: ReactNode; actions?: ReactNode; disabled?: boolean;
+export function ComposerFrame({children, toolbar, actions, footer, disabled, className}: Frame & {
+  toolbar?: ReactNode; actions?: ReactNode; footer?: ReactNode; disabled?: boolean;
 }) {
   return <div className={classes('dc-composer-frame', className)} data-disabled={disabled || undefined}>
     <div className="dc-composer-content">{children}</div>
-    {(present(toolbar) || present(actions)) && <div className="dc-composer-bottom">
+    {present(footer) ? footer : (present(toolbar) || present(actions)) && <div className="dc-composer-bottom">
       {present(toolbar) && <div className="dc-composer-toolbar">{toolbar}</div>}
       {present(actions) && <div className="dc-composer-actions">{actions}</div>}
     </div>}

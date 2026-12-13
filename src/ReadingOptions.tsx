@@ -5,6 +5,7 @@ import type { ConversationMode } from './presentation.js';
 
 interface Options {
   children?: ReactNode;
+  disabled?: boolean;
   mode: ConversationMode;
   chooseMode(value: string): void;
   scale?: number;
@@ -12,7 +13,7 @@ interface Options {
 }
 
 /** Keep all display choices reachable in a one-row dock, even at 150% type. */
-export function ReadingOptions({mode, chooseMode, scale, chooseScale, children}: Options) {
+export function ReadingOptions({mode, chooseMode, scale, chooseScale, children, disabled}: Options) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const element = disclosure.current;
@@ -40,7 +41,7 @@ export function ReadingOptions({mode, chooseMode, scale, chooseScale, children}:
     <div className="dc-reading-popup">
       {children}
       <label className="cm-mode-picker">对话模式
-        <select aria-label="对话模式" value={mode} onChange={event => chooseMode(event.target.value)}>
+        <select aria-label="对话模式" disabled={disabled} value={mode} onChange={event => chooseMode(event.target.value)}>
           <option value="simple">简洁</option><option value="coding">编码</option>
         </select>
       </label>

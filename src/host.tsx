@@ -49,3 +49,5 @@ export const { mountAssistant, mountHostAssistant } = assistantMounts((container
   root.render(<Assistant client={client} />);
   return () => root.unmount();
 });
+
+export type { DictationCapability, DictationIntent, DictationResult, DictationTransport } from './dictation.js';

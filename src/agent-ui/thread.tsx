@@ -1,7 +1,10 @@
 "use client";
 
+import { AgentComposerFooter } from "./composer-controls.js";
+
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { observeQtScale } from '../qt-display.js';
+import { maxDraftChars } from '../session-drafts.js';
 import { optionScroll, readingLayout } from '../conversation/reading-layout.js';
 import { ArrowDown, ArrowUp, Square } from 'lucide-react';
 import {
@@ -10,12 +13,14 @@ import {
   unstable_useComposerInputHistory, unstable_useTriggerPopoverAriaProps,
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { composingKey, ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
+import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
 import { currentDetails, publicDetails, publicReply, projectTranscript, transcriptText,
   type PublicDetail, type ConversationMode, type TranscriptBlock, type RunIdentity } from '../presentation.js';
 import { AgentActivityList } from "./activity.js";
 
+import { CompositionBoundary, editsText } from "./input-boundary.js";
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
+import { displayedBlocks, type ActivityDisplay } from '../conversation/preferences.js';
 import { AssistantReplyFrame, ComposerFrame, UserBubble } from '../conversation/DialogFrame.js';
 import { Gallery } from '../conversation/Gallery.js';
 import { publishedPictures, replyImagesFor, type Picture, type PublishedImage } from '../conversation/images.js';
@@ -76,6 +81,7 @@ const english: ThreadLabels = {
 };
 
 const Presentation = createContext<{
+  activityDisplay?: ActivityDisplay;
   labels?: ThreadLabels;
   runBusy?: boolean;
   mode?: ConversationMode;
@@ -87,6 +93,7 @@ const Presentation = createContext<{
 export type ComposerBehavior = Pick<ComponentProps<typeof ComposerPrimitive.Input>, 'minRows' | 'maxRows' | 'enterKeyHint' | 'onKeyDown'>;
 
 export interface AgentThreadProps {
+  activityDisplay?: ActivityDisplay;
   sessionId?: string;
   runBusy?: boolean;
   composerBehavior?: ComposerBehavior;
@@ -104,6 +111,7 @@ export interface AgentThreadProps {
   onSend: (content: string) => Promise<void>;
   onCancel?: () => Promise<void>;
   controls?: ReactNode;
+  composerActions?: ReactNode;
   targets?: AgentComposerTargets;
   skills?: AgentComposerSkills;
   emptyState?: ReactNode;
@@ -141,24 +149,27 @@ function UserMessage() {
 }
 
 function AssistantMessage() {
-  const { mode, author, formatTime, renderAssistantExtension, labels = english, runBusy = true } = useContext(Presentation);
+  const { mode, activityDisplay, author, formatTime, renderAssistantExtension, labels = english, runBusy = true } = useContext(Presentation);
   const messageId = useAuiState((state) => state.message.id);
   const ordinal = useAuiState(state => state.message.metadata.custom.ordinal);
   const running = useAuiState((state) => state.message.status?.type === "running");
   const text = useAuiState(state => state.message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'));
   const pictures = useMessagePictures();
   const details = useAuiState(state => state.message.metadata.custom.publicDetails);
-  const blocks = useAuiState(state => state.message.metadata.custom.blocks as TranscriptBlock[] | undefined);
-  const visible = useMemo(() => publicDetails(mode === 'coding' ? details : undefined), [mode, details]);
+  const records = useAuiState(state => state.message.metadata.custom.blocks as TranscriptBlock[] | undefined);
+  const blocks = useMemo(() => displayedBlocks(records, activityDisplay), [records, activityDisplay]);
+  const disclose = mode === 'coding' && activityDisplay !== 'hidden' && activityDisplay !== 'minimal';
+  const visible = useMemo(() => publicDetails(disclose ? details : undefined), [disclose, details]);
+  const summaries = activityDisplay === 'steps_only' ? [] : visible.summaries;
   if (!running && !text.trim() && !pictures?.length && !blocks?.length &&
-      (mode !== 'coding' || (!visible.activities.length && !visible.summaries.length))) return null;
+      (!disclose || (!visible.activities.length && !summaries.length))) return null;
   return <MessagePrimitive.Root className="av-agent-assistant" data-message-id={messageId} role="group" aria-label={typeof ordinal === 'number' ? `助手回复 · ${ordinal}` : '助手回复'}>
     <AssistantReplyFrame identity={author ? <div className="av-agent-source">{author}<MessageTime /></div> : undefined}>
       <ConversationReply text={text} running={running} waiting={labels.waiting} copy={labels.copy} pictures={pictures}
-        showActivityDots={runBusy} blocks={blocks} showDetails={mode === 'coding'}
+        showActivityDots={runBusy} blocks={blocks} showDetails={disclose}
         renderDiff={detail => <AgentActivityList activities={[detail]} formatTime={formatTime} />}
-        activity={!blocks && mode === 'coding' && <>
-          {visible.summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
+        activity={!blocks && disclose && <>
+          {summaries.map((summary, i) => <p key={i} className="av-public-summary">{summary}</p>)}
           <AgentActivityList activities={visible.activities} formatTime={formatTime} />
         </>} />
       {!running && renderAssistantExtension?.(messageId)}
@@ -189,10 +200,38 @@ function ThreadInput({behavior, ...props}: Omit<ComponentProps<typeof ComposerPr
     menu.scrollTop = optionScroll(menu.scrollTop, menu.clientHeight,
       row.top - bounds.top - menu.clientTop, row.height);
   }, [active]);
-  if (behavior) return <ComposerPrimitive.Input {...props} {...behavior} autoFocus={false} cancelOnEscape={false} submitMode="none" />;
-  return <ComposerPrimitive.Input {...props} {...history} minRows={1} maxRows={7} onKeyDown={event => {
-    if (!composingKey(event.nativeEvent) && !event.currentTarget.hasAttribute('aria-controls')) history.onKeyDown(event);
-  }} />;
+  const [ime] = useState(() => new CompositionBoundary());
+  // A status update or a streamed segment must not steal the text cursor from
+  // a menu, the Code picker, or the editor's viewport.
+  const focus = behavior ? {
+    autoFocus: false, cancelOnEscape: false, submitMode: 'none' as const,
+    unstable_focusOnRunStart: false, unstable_focusOnScrollToBottom: false,
+    unstable_focusOnThreadSwitched: false,
+  } : {};
+  return <ComposerPrimitive.Input {...props} {...(behavior ?? history)} {...focus}
+    minRows={behavior?.minRows ?? 1} maxRows={behavior?.maxRows ?? 7}
+    onCompositionStart={() => ime.start()}
+    onCompositionEnd={event => ime.finish(event.nativeEvent.timeStamp)}
+    onBlur={() => ime.reset()}
+    onKeyUp={event => {
+      ime.release();
+      if (behavior && editsText(event.nativeEvent)) event.stopPropagation();
+    }}
+    onKeyDown={event => {
+      const input = ime.key(event.nativeEvent);
+      if (input !== 'ordinary') {
+        if (input === 'committed') event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (behavior) {
+        // Do not prevent normal insertion, shortcuts or IME candidate selection.
+        if (editsText(event.nativeEvent)) event.stopPropagation();
+        behavior.onKeyDown?.(event);
+      } else if (!event.currentTarget.hasAttribute('aria-controls')) {
+        history.onKeyDown(event);
+      }
+    }} />;
 }
 
 function ThreadSend({ id, label, enabled, content }: { id?: string; label: string; enabled: boolean; content?: ReactNode }) {
@@ -283,7 +322,10 @@ export function composerLayout(width: number, height: number, formHeight: number
   const size = width < 300 ? 'mini' : width < 350 ? 'small' : width < 460 ? 'medium' : 'large';
   const room = Math.max(0, Math.floor(Math.min(height, spaceAboveBottom)) - (height < 130 ? 1 : 6));
   const bottom = Math.min(Math.ceil(formHeight) + 6, Math.max(Math.ceil(editorHeight), room - 128));
-  return {size, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
+  // Keyboard hints are supplementary. Keep the actions and send/stop target
+  // stable before revealing text, even on very wide, shallow dock layouts.
+  const hint = width < 560 || height < 240 ? 'none' : width < 680 ? 'send' : 'full';
+  return {size, hint, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
 }
 
 function useComposerLayout() {
@@ -319,6 +361,7 @@ function useComposerLayout() {
       const layout = composerLayout(composer.offsetWidth, pane.clientHeight, composer.offsetHeight,
         (box.bottom - bounds.top) / scale, (box.bottom - top) / scale + 1);
       composer.dataset.composerSize = layout.size;
+      composer.dataset.composerHint = layout.hint;
       composer.style.setProperty('--av-thread-height', layout.height + 'px');
       composer.style.setProperty('--av-menu-bottom', layout.bottom + 'px');
       composer.style.setProperty('--av-menu-height', layout.menuHeight + 'px');
@@ -340,6 +383,7 @@ function useComposerLayout() {
       delete pane.dataset.inline;
       for (const key of ['--dc-gutter', '--dc-body-size', '--dc-textarea-max']) pane.style.removeProperty(key);
       delete composer.dataset.composerSize;
+      delete composer.dataset.composerHint;
       for (const key of ['--av-thread-height', '--av-menu-bottom', '--av-menu-height']) composer.style.removeProperty(key);
     };
   }, []);
@@ -347,8 +391,8 @@ function useComposerLayout() {
 }
 
 export function AgentThread({
-  composerContent, sendContent, onPaste, onDrop,
-  mode = "simple", messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
+  composerContent, composerActions, sendContent, onPaste, onDrop,
+  mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
@@ -361,8 +405,8 @@ export function AgentThread({
     convertMessage: identity,
     isRunning: !!pending,
     onNew: async (message: AppendMessage) => {
-      const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim();
-      if (!input) return;
+      const input = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+      if (!input.trim()) return;
       if (!enabled || pending) throw new MessageNotSentError();
       try {
         await onSend(input);
@@ -374,7 +418,7 @@ export function AgentThread({
     onCancel,
   });
 
-  return <Presentation.Provider value={{ mode, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
+  return <Presentation.Provider value={{ mode, activityDisplay, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
     <AssistantRuntimeProvider runtime={runtime}>
     <ThreadPrimitive.Root className="av-agent-thread" ref={thread}>
       <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>
@@ -404,15 +448,19 @@ export function AgentThread({
               if (inputEnabled) onDrop?.(event);
             }}>
             <ComposerFrame disabled={!inputEnabled && !pending}
-              toolbar={<div className="av-agent-controls">
-                {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
-                {controls ?? <ComposerHint />}
-              </div>}
-              actions={pending
+              footer={<AgentComposerFooter
+                classes={{root:'dc-composer-bottom', controls:'dc-composer-toolbar', actions:'dc-composer-actions'}}
+                controls={<div className="av-agent-controls">
+                  {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
+                  {controls ?? <ComposerHint />}
+                </div>}>
+                {composerActions}
+                {pending
                 ? <ComposerPrimitive.Cancel className="av-agent-send" aria-label={text.stop} title={text.stop} disabled={!onCancel}>
                   <Square size={18} strokeWidth={1.5} fill="currentColor" aria-hidden />
                 </ComposerPrimitive.Cancel>
-                : <ThreadSend id={sendId} label={text.send} enabled={enabled} content={sendContent} />}>
+                : <ThreadSend id={sendId} label={text.send} enabled={enabled} content={sendContent} />}
+              </AgentComposerFooter>}>
               {(targets || skills || composerContent) && <div className="av-agent-context">
                 {targets && <ComposerTarget {...targets} />}
                 {skills && <ComposerSkillSelections {...skills} />}
@@ -420,7 +468,8 @@ export function AgentThread({
               </div>}
               <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={placeholder}
                 aria-description={text.placeholder} title={placeholder !== text.placeholder ? text.placeholder : undefined}
-                disabled={!inputEnabled && !pending} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
+                maxLength={maxDraftChars}
+                disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
               {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
               {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}
             </ComposerFrame>

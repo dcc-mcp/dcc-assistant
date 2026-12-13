@@ -83,11 +83,14 @@ test('five native hosts share one dialog tree, including messages, context, acti
     assert.equal(html.match(/<form/g)?.length,1);
     assert.doesNotMatch(html,/data-dcc-(?:dock|density|surface|input)|dc-host-panel|dc-host-fields|dc-questions|dc-sidebar-context/);
     assert.ok(html.includes(hostPolicy(id).submitMode==='ctrlEnter'?'Ctrl / ⌘ + Enter':'Shift + Enter'));
-    // Only the palette, reserved keyboard chord and accessible focus destination may vary.
+    // The live host badge must identify the active application. Its value,
+    // palette, reserved shortcut and native focus label vary, the tree does not.
+    assert.ok(html.includes('>' + hostPolicy(id).name + ' · </span>'));
     return html.replace(/ style="[^"]*--dcc-host-[^"]*"/g,'')
       .replace(/ data-dcc-(?:host|submit)="[^"]+"/g,'')
       .replace(/ enterKeyHint="[^"]+"/gi,'')
       .replace(/(title|aria-label)="返回 [^"]+"/g,'$1="返回"')
+      .replace(/<span class="dc-bound-host" title="[^"]+">[^<]+<\/span>/g,'<span class="dc-bound-host">host</span>')
       .replace(/<kbd>[^<]+<\/kbd>/g,'<kbd>key</kbd>');
   });
   for (const html of panels) assert.equal(html,panels[0]);

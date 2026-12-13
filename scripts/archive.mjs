@@ -40,6 +40,9 @@ const styles = [...html.matchAll(/href="\.\/(assets\/[\w.-]+\.css)"/g)];
 assert.equal(styles.length, 1, 'The host must be able to load a single stylesheet');
 assert.match(strFromU8(content[styles[0][1]]), /\.dc-persona-stage/);
 assert.match(strFromU8(content[styles[0][1]]), /data-dcc-host/);
+for (const preset of ['codex-sans', 'antigravity-sans', 'crisp-medium']) {
+  assert.ok(strFromU8(content[styles[0][1]]).includes(preset), 'Missing chat font preset in host stylesheet: ' + preset);
+}
 assert.deepEqual(Buffer.from(content['legal/DCC-Buddy-host-sources.md']), await readFile('docs/host-sources.md'));
 const pins = (await readFile('src/brand/personas.sha256', 'utf8')).trim().split(/\r?\n/);
 const marks = (await readFile('src/brand/dcc-buddy.sha256', 'utf8')).trim().split(/\r?\n/);

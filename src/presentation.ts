@@ -1,30 +1,9 @@
 import { stripControlDocuments, stripControlMarkersFromSource } from './control-markers.js';
-import { publishedImages, type PublishedImage } from './conversation/images.js';
+import { publishedImages } from './conversation/images.js';
 import type { AgentActivity, AgentActivityStatus } from './agent-ui/activity-model.js';
 
-/** Only a trusted host may publish these human-readable projections. Never pass a raw model event. */
-interface DetailScope {
-  sessionId?: string;
-  runKey?: string;
-  attempt?: number;
-}
-
-export type PublicDetail = DetailScope & (
-  | { kind: 'summary'; text: string }
-  | { kind: 'tool'; name: string; status: AgentActivityStatus;
-      protocol?: 'mcp' | 'cua' | 'native'; category?: 'search' | 'cua' | 'command' | 'file';
-      callId?: string;
-      tool_transport?: 'mcp' | 'native'; tool_id?: string }
-  | { kind: 'command'; command: string; status: AgentActivityStatus; exitCode?: number; callId?: string }
-  | { kind: 'diff'; path: string; patch: string; status: AgentActivityStatus });
-export type ConversationMode = 'simple' | 'coding';
-/** Ordered, host-published snapshot. Text blocks are Markdown documents, not token deltas.
- * A viewed image is evidence of an explicit host event, never an inferred attachment. */
-export type TranscriptBlock =
-  | { kind: 'text'; text: string }
-  | { kind: 'activity'; detail: PublicDetail }
-  | { kind: 'viewed'; images: readonly PublishedImage[] }
-  | { kind: 'images'; images: readonly PublishedImage[] };
+import type { PublicDetail, TranscriptBlock, ConversationMode } from './conversation/transcript-types.js';
+export type { PublicDetail, TranscriptBlock, ConversationMode } from './conversation/transcript-types.js';
 
 export function transcriptText(blocks: readonly TranscriptBlock[]) {
   return blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n');

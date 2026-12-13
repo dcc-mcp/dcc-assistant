@@ -1,3 +1,4 @@
+import { ReadReply } from './ReadReply.js';
 import { lazy, type ReactNode } from 'react';
 import { ActivityDots, useVisibleActivity } from './ActivityDots.js';
 import { CopyButton } from './CopyButton.js';
@@ -27,12 +28,20 @@ export interface ReplyProps extends Pick<TranscriptProps, 'blocks' | 'showDetail
 /** Host adapters own permissions, the message projection and tool disclosure controls. */
 export function ConversationReply({ text, running, waiting, copy, pictures, activity, blocks,
   showDetails, renderDiff, showActivityDots = true }: ReplyProps) {
+  // Copy and speech follow exactly the published prose. Hidden tool payloads and
+  // the fallback transport text must not reappear through either action.
+  const publicText = running ? '' : blocks
+    ? blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n')
+    : text;
   return <div className="dc-reply" data-streaming={running}>
     {activity}
     <Transcript text={text} pictures={pictures} blocks={blocks} showDetails={showDetails}
       renderDiff={renderDiff} streaming={running && showActivityDots} Markdown={Markdown} />
     {running ? <StreamStatus label={waiting} busy={showActivityDots} />
-      : text.trim() && <CopyButton value={text} label={copy} />}
+      : publicText.trim() && <div className="dc-reply-actions">
+          <CopyButton value={publicText} label={copy} />
+          <ReadReply text={publicText} />
+        </div>}
   </div>;
 }
 

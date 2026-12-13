@@ -1,9 +1,12 @@
+import { SessionDrafts, type DraftOwner } from './session-drafts.js';
+import { AgentProjectPicker } from './agent-ui/composer-controls.js';
+import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Moon, Sun, SquarePen } from 'lucide-react';
+import { CodeXml, Moon, Sun, SquarePen } from 'lucide-react';
 import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
-import { act, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
+import { act, canManageWorkspace, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
 
 import { useConversationMode } from './conversation-mode.js';
 import { ReadingOptions } from './ReadingOptions.js';
@@ -38,7 +41,9 @@ export function Assistant({client, motionPreference}: {
   const read = useCallback(() => client ? scoped(client, client.getSnapshot()) : offline(), [client]);
   const view = useSyncExternalStore(watch, read, read);
   const session = currentSession(view);
-  const embedded = embeddedHost(view.host);
+  const preferences = view.preferences;
+  const embedded = embeddedHost(view.host && !view.host.theme && preferences
+    ? {...view.host, theme: preferences.theme} : view.host);
   const composer = useMemo(() => currentComposer(view), [view]);
   const surface = embedded?.policy.id ?? (composer ? 'desktop' : undefined);
   const [scale, chooseScale] = useReadingScale(surface);
@@ -48,7 +53,9 @@ export function Assistant({client, motionPreference}: {
   const profile = assistantProfile(view.agent ?? {});
   const role = assistantRole(view.agent?.role);
   const displayName = buddyDisplayName(view.agent?.name);
-  const [mode, chooseMode] = useConversationMode();
+  // A different live panel must not flip this conversation into coding mode while a
+  // workspace may be attached, whether the host picks, clears, or both.
+  const [mode, chooseMode] = useConversationMode(canManageWorkspace(client));
   const [panel, setPanel] = useState<AgentWorkspacePanel>('conversation');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -62,8 +69,30 @@ export function Assistant({client, motionPreference}: {
   }, [panel]);
   const pending = session ? view.pending : undefined;
   const scope = JSON.stringify([view.instanceId, view.agent?.id, session?.id]);
+  const [drafts] = useState(()=>new SessionDrafts());
+  const [interrupted, setInterrupted] = useState<DraftOwner>();
+  const owner = useMemo(() => view.connected && view.agent && session
+    ? { instanceId:view.instanceId, agentId:view.agent.id, sessionId:session.id } : undefined,
+    [view.connected,view.instanceId,view.agent?.id,session?.id]);
+  const lastOwner = useRef<DraftOwner | undefined>(undefined);
+  useEffect(()=>{
+    const last=lastOwner.current;
+    if (owner) {
+      lastOwner.current=owner;
+      setInterrupted(undefined);
+    } else if (last && client?.instanceId === last.instanceId && (!view.connected ||
+        (view.agent?.id === last.agentId && (!view.previousSessionId || view.previousSessionId === last.sessionId)))) {
+      setInterrupted(last);
+    }
+  },[client,owner,view.connected,view.agent?.id,view.previousSessionId]);
+  const restorable = interrupted && !owner && view.connected && view.instanceId===interrupted.instanceId &&
+    view.agent?.id===interrupted.agentId && view.canCreate ? interrupted : undefined;
   const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
   const [error, setError] = useState<string | null>(null);
+  const [recovered, setRecovered] = useState<{sessionId:string;prompt:string}>();
+  // Recovery intent survives a failed snapshot read after create. It is cleared only
+  // once a matching empty destination appears or the user explicitly cancels it.
+  const [pendingRecovery, setPendingRecovery] = useState<DraftOwner>();
   const visibleError = !notice && error === errorScope;
   // A terminal snapshot can still carry the last fragment until history catches up.
   const settled = view.outcome === 'success' || view.outcome === 'failed';
@@ -79,6 +108,21 @@ export function Assistant({client, motionPreference}: {
         profile={profile} state={active ? state : 'idle'} size={size}
         motionPreference={active ? motionPreference : 'off'}
         motion={active ? pose => motionFor(profile, pose) : undefined} />;
+  // Keep a recovery intent alive across failed reads and polling. It resolves as soon
+  // as a matching empty destination session is visible, or when the user cancels it.
+  useEffect(()=>{
+    if (!pendingRecovery || !client) return;
+    const latest=scoped(client,client.getSnapshot());
+    const active=currentSession(latest);
+    const destination=drafts.recoveryDestination(pendingRecovery,{
+      connected:latest.connected, instanceId:latest.instanceId, agentId:latest.agent?.id,
+      sessionId:active?.id, hasMessages:latest.messages.length>0, pending:!!latest.pending,
+    });
+    if (!destination) return;
+    const text=drafts.move(pendingRecovery,destination);
+    setPendingRecovery(undefined);
+    if (text) setRecovered({sessionId:destination.sessionId,prompt:text});
+  },[client,pendingRecovery,view,drafts]);
   const run = async (intent: Intent) => {
     if (lock.current) throw new Error('正在处理');
     lock.current = true; setBusy(true); setError(null);
@@ -91,10 +135,26 @@ export function Assistant({client, motionPreference}: {
     catch (cause) { setError(errorScope); throw cause; }
     finally { lock.current = false; setBusy(false); }
   };
-  const enabled = !!session && view.canSend && !busy && !pending;
-  const locked = !view.connected || busy || !!view.pending;
+  const [speakingIn, setSpeakingIn] = useState<string>();
+  const recording = speakingIn === scope;
+  const enabled = !!session && view.canSend && !busy && !pending && !recording;
+  const locked = !view.connected || busy || !!view.pending || recording;
   const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
+  const workspace = view.workspace?.supported ? view.workspace : undefined;
+  const workspaceControls = session && mode === 'coding' && workspace && (client?.chooseWorkspace || client?.clearWorkspace)
+    ? <AgentProjectPicker selectedName={workspace.selected?.label} disabled={locked}
+        labels={{choose:'选择工作区', change:'更换工作区', clear:'移除工作区'}}
+        onChoose={client?.chooseWorkspace && (() => void run({kind:'chooseWorkspace'}).catch(noop))}
+        onClear={client?.clearWorkspace && workspace.selected ? () =>
+          void run({kind:'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop) : undefined} />
+    : undefined;
+  const voice = session && view.dictation && client?.dictation
+    ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
+        preferredLocale={preferences?.dictationLocale}
+        disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
+        onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
+    : undefined;
   const fields = embedded && session ? <HostFields key={'context-' + scope} host={view.host} /> : null;
   return <AgentWorkspace className="cm-workbench dc-reading" preset={embedded ? 'dcc' : 'desktop'}
     surfaceProps={embedded?.root} layout={{compactBelow: 760, historyPercent: 17, previewPercent: 18}}
@@ -108,6 +168,7 @@ export function Assistant({client, motionPreference}: {
             avatar={view.agent ? portrait(40, !!session && visible.conversation) : <span className="dc-buddy" aria-hidden />}
             title={<h2 className="cm-title-button" tabIndex={-1} ref={heading} title={session?.title || displayName}>{displayName}</h2>}
             status={<span role="status" className="cm-connection-status" data-online={view.connected}>
+              {embedded && <span className="dc-bound-host" title={embedded.policy.name + ' · ' + embedded.policy.panel}>{embedded.policy.name} · </span>}
               {view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}
             </span>}
           />
@@ -116,7 +177,12 @@ export function Assistant({client, motionPreference}: {
           {newChat && !visible.history && !slim && (
             <button className="dc-header-control" aria-label="新对话" title="新对话" type="button"
               disabled={locked} onClick={newChat}><SquarePen size={17} aria-hidden /></button>)}
-          <ReadingOptions mode={mode} chooseMode={chooseMode} scale={surface ? scale : undefined} chooseScale={chooseScale}>
+          {!slim && visible.conversation && workspace && <button className="dc-header-control dc-code-mode"
+            aria-label={mode==='coding'?'切换到简洁模式':'切换到编码模式'}
+            title={mode==='coding'?'编码模式 · 切回简洁':'编码模式 · 选择本地工作区'}
+            aria-pressed={mode==='coding'} type="button" disabled={busy || recording}
+            onClick={()=>chooseMode(mode==='coding'?'simple':'coding')}><CodeXml size={17} aria-hidden /></button>}
+          <ReadingOptions mode={mode} chooseMode={chooseMode} disabled={busy || recording} scale={surface ? scale : undefined} chooseScale={chooseScale}>
             {depth !== 'normal' && visible.conversation && fields}
             {embedded && (slim || depth !== 'normal') && <HostHint host={embedded} />}
           </ReadingOptions>
@@ -125,7 +191,17 @@ export function Assistant({client, motionPreference}: {
         </div>
       </>;
     }}
-    notices={(notice || visibleError) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
+    notices={(notice || visibleError || restorable) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
+      {(restorable || pendingRecovery) && <div className="cm-reconnected" role="status">
+        <span>已重新连接。旧任务未重发，请重新选择工作区和附件。</span>
+        <button type="button" disabled={locked || !!pendingRecovery} onClick={()=>{
+          setPendingRecovery(restorable);
+          void run({kind:'create'}).catch(noop);
+        }}>
+          {drafts.read(restorable ?? pendingRecovery!) ? '新建对话并恢复草稿' : '开始新对话'}
+        </button>
+        {pendingRecovery && <button type="button" disabled={locked} onClick={()=>setPendingRecovery(undefined)}>取消恢复</button>}
+      </div>}
       {notice && <p className="cm-chat-error cm-notice" role="alert"><strong>{notice.kind === 'approval' ? '需要在宿主中确认' : '运行错误'}</strong> · {notice.text}</p>}
       {visibleError && <div className="cm-chat-error cm-error" role="alert">操作未完成。请检查宿主连接与会话状态后重试。</div>}
     </div>}
@@ -136,16 +212,27 @@ export function Assistant({client, motionPreference}: {
       locked={locked}
       onSession={id => void run({kind:'open',id}).catch(noop)}
       onNew={newChat} />}>
-    {({depth}) => <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}>
+    {({depth}) => <section className="cm-conversation" aria-label="主对话" data-reading-scale={surface ? scale : undefined}
+      data-chat-font={preferences?.chatFont}>
       {depth === 'normal' && fields}
-      <CueMeshThread mode={mode} key={scope} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
+      <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
+        activityDisplay={preferences?.reasoningDisplayMode}
+        draft={recovered && recovered.sessionId===session?.id ? recovered : undefined}
+        project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
         composerBehavior={embedded && composerBehavior(embedded, enabled, returnToHost)}
         enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
-        canCancel={!!session && !settled && view.canCancel && !busy} onSend={(text, context) => run({kind:'send', text, context})}
-        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={noop} controls={embedded ? <HostHint host={embedded} /> : null}
+        canCancel={!!session && !settled && view.canCancel && !busy}
+        onSend={(text, context) => run({
+          kind: 'send', text, mode,
+          context: mode === 'coding' && workspace?.selected && !context?.handoffTargetId && !context?.handoffId
+            ? {...context ?? {referenceSessionIds:[], skillIds:[], attachments:[]},
+                workspaceId: workspace.selected.id}
+            : context,
+        })}
+        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={embedded ? <HostHint host={embedded} /> : null}
         emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} />
     </section>}
   </AgentWorkspace>;

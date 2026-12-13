@@ -206,8 +206,10 @@
   outline: none;
   border-color: var(--dc-focus);
 }
-.dc-reading .av-agent-thread .dc-composer-frame:has(textarea:focus-visible) {
-  outline: 2px solid var(--dc-focus); outline-offset: 1px;
+@media (forced-colors: active) {
+  .dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame:focus-within {
+    border-color: Highlight;
+  }
 }
 .dc-reading .av-agent-thread .dc-compose-form .dc-composer-frame textarea {
   font: inherit;
@@ -643,4 +645,25 @@
 }
 .dc-reading .av-agent-thread[data-inline="true"] .av-agent-latest {
   width: 28px; height: 28px; bottom: 100%;
+}
+
+
+/* Voice and Code share the same one-line toolbar at every device scale. */
+.dc-reading .dc-code-mode[aria-pressed="true"] { color: var(--dc-link); background: var(--dc-inset); }
+.dc-reading .dc-compose-form .dc-composer-actions { flex: none; flex-wrap: nowrap; gap: 3px; }
+.dc-reading .dc-compose-form .cm-dictation-button {
+  min-inline-size: 34px; min-block-size: 34px; width: 34px; height: 34px; padding: 0;
+  border-radius: 50%; color: var(--dc-muted);
+}
+.dc-reading .dc-compose-form .cm-dictation-button[aria-pressed="true"] { color: var(--dc-on-action); }
+.dc-reading .dc-compose-form .av-agent-project { justify-self: start; }
+.dc-reading .dc-compose-form .av-agent-project button { min-height: 30px; }
+.dc-reading .dc-compose-form .av-agent-project button:hover:not(:disabled) { background: var(--dc-inset); }
+.dc-reading .dc-compose-form[data-composer-hint="none"] :is(.dc-host-hint,.dc-hint),
+.dc-reading .dc-compose-form[data-composer-hint="send"] .dc-host-newline { display:none; }
+.dc-reading .dc-compose-form[data-composer-size="small"] .cm-composer-add .cm-image-shortcut,
+.dc-reading .dc-compose-form[data-composer-size="medium"] .cm-composer-add .cm-file-shortcut { display:none; }
+@media (pointer: coarse) {
+  .dc-reading .dc-compose-form .cm-dictation-button,
+  .dc-reading .dc-compose-form .av-agent-project button { min-inline-size: 44px; min-block-size: 44px; }
 }

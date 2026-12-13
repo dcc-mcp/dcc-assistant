@@ -3,8 +3,9 @@ import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
   acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
-  maxAttachments, maxReferences, maxTextPreview, prepareTurn, selectionError, textAccept,
-  type ComposerSource, type TurnContext,
+  composerMenuKey, shouldCapturePaste, inspectionKind, inspectionLabels,
+  maxAttachments, maxReferences, maxTextPreview, prepareTurn,
+  selectionError, textAccept, type ComposerSource, type TurnInspection, type TurnContext,
 } from '../composer.js';
 import {
   expiredHandoff, findHandoff, handoffConflict, handoffIds, incomingScope, sameHandoff, targetScope,
@@ -14,10 +15,11 @@ import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '.
 import { optionScroll } from '../conversation/reading-layout.js';
 import { composingKey } from '../agent-ui/composer-targets.js';
 
-export function useComposerContext(source: ComposerSource | undefined) {
+export function useComposerContext(source: ComposerSource | undefined, sessionId?: string) {
   const [files, setFiles] = useState<File[]>([]);
   const [references, setReferences] = useState<string[]>([]);
   const [skill, setSkill] = useState<string>();
+  const [inspection, setInspection] = useState<TurnInspection>({});
   const [choice, setChoice] = useState<HandoffChoice>();
   const [expired, setExpired] = useState(false);
   const [delivery, setDelivery] = useState<{label: string; previousId?: string}>();
@@ -28,17 +30,22 @@ export function useComposerContext(source: ComposerSource | undefined) {
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const current = useRef(source);
+  const scope = useRef(sessionId);
   const submitting = useRef(false);
   const revoked = useRef(false);
   useLayoutEffect(() => {
     current.current = source;
+    if (scope.current !== sessionId) {
+      scope.current = sessionId;
+      setInspection({});
+    }
     // Once withdrawn, a selection must be explicitly replaced or removed.
     if (choice && !sameHandoff(choice, findHandoff(source?.capabilities, handoffIds(choice)))) {
       revoked.current = true;
       setExpired(true);
     }
     return () => { current.current = undefined; };
-  }, [source, choice]);
+  }, [source, choice, sessionId]);
 
   function add(incoming: FileList | File[]) {
     if (!source || sending || !incoming.length) return;
@@ -54,8 +61,10 @@ export function useComposerContext(source: ComposerSource | undefined) {
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = clipboardFiles(event.clipboardData);
+    if (!shouldCapturePaste(event.clipboardData)) return;
     if (!pasted.length) return;
     event.preventDefault();
+    event.stopPropagation?.();
     add(pasted);
   }
 
@@ -91,10 +100,22 @@ export function useComposerContext(source: ComposerSource | undefined) {
   }
 
   function selectSkill(id: string) {
-    if (!sending && choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) setSkill(id);
+    if (!sending && choice?.kind !== 'target' && source?.capabilities.skills.some(item => item.id === id)) {
+      setSkill(previous => {
+        if (previous !== id) setInspection({});
+        return id;
+      });
+    }
   }
 
-  const selection = {files, references, skill, ...handoffIds(choice)};
+  const activeInspection = inspectionKind(source?.capabilities.skills.find(item => item.id === skill));
+  const inspectionValue = Object.fromEntries(Object.entries(inspection).filter(([, value]) => typeof value === 'string' && value.trim()));
+  const imageAttached = files.some(isReferenceImage);
+  const inspectionIssue = activeInspection === 'modelViews' && imageAttached
+    ? '模型多视图与参考图不能在同一轮使用。' : undefined;
+  const selection = {files, references, skill,
+    ...(activeInspection && Object.keys(inspectionValue).length ? {inspection: inspectionValue} : {}),
+    ...handoffIds(choice)};
   const issue = expired ? expiredHandoff : selectionError(source, selection);
 
   async function send(text: string, submit: (text: string, ctx?: TurnContext) => Promise<void>, requestedSkill = skill) {
@@ -104,7 +125,10 @@ export function useComposerContext(source: ComposerSource | undefined) {
     setSending(true);
     try {
       if (issue) throw new ComposerInputError(issue);
-      const context = await prepareTurn(text, {...selection, skill: requestedSkill}, () => revoked.current ? undefined : current.current, choice);
+      if (inspectionIssue) throw new ComposerInputError(inspectionIssue);
+      const context = await prepareTurn(text, {...selection, skill: requestedSkill,
+        ...(requestedSkill === skill && Object.keys(inspectionValue).length ? {inspection: inspectionValue} : {})},
+      () => revoked.current ? undefined : current.current, choice);
       await submit(text, context);
       if (choice?.kind === 'target') {
         setDelivery({label: choiceLabel(choice), previousId: receiptId});
@@ -113,6 +137,7 @@ export function useComposerContext(source: ComposerSource | undefined) {
       setFiles([]);
       setReferences([]);
       setSkill(undefined);
+      setInspection({});
     } catch (cause) {
       setError(cause instanceof ComposerInputError ? cause.message : choice?.kind === 'target'
         ? '未确认投递。请核对目标和最近的交接回执后重试。' : '未能发送。请检查会话连接后重试。');
@@ -129,6 +154,11 @@ export function useComposerContext(source: ComposerSource | undefined) {
     removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
     removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },
     removeSkill: () => { setSkill(undefined); setError(undefined); },
+    inspection, inspectionKind: activeInspection, inspectionIssue,
+    setInspectionValue: (field: 'nodeName' | 'attribute', value: string) => {
+      if (sending || !activeInspection || (field === 'attribute' && activeInspection !== 'structure')) return;
+      setInspection(previous => ({...previous, [field]: value}));
+    },
   };
 }
 
@@ -192,6 +222,17 @@ export function ComposerSelections({source, draft, disabled}: ComposerProps) {
           </span>;
         })}
       </div>}
+    {draft.inspectionKind && <div className="cm-inspection" aria-label="场景证据">
+      <p role="status">{inspectionLabels[draft.inspectionKind]}</p>
+      <label>节点名（可选）<input aria-label="场景节点名" maxLength={512} disabled={disabled || !!draft.choice}
+        value={draft.inspection.nodeName ?? ''} placeholder="留空表示当前选中对象"
+        onChange={event => draft.setInspectionValue('nodeName', event.target.value)} /></label>
+      {draft.inspectionKind === 'structure' && <label>属性（可选）<input aria-label="场景属性" maxLength={512}
+        disabled={disabled || !!draft.choice} value={draft.inspection.attribute ?? ''}
+        placeholder="留空表示只取结构"
+        onChange={event => draft.setInspectionValue('attribute', event.target.value)} /></label>}
+    </div>}
+    {draft.inspectionIssue && <p className="cm-composer-error" role="alert">{draft.inspectionIssue}</p>}
     {draft.error && <p className="cm-composer-error" ref={alert} role="alert">{draft.error}</p>}
     {choice && !draft.expired && <div className="cm-handoff-info" role="status">
       {choice.kind === 'handoff' && choice.item.detail && <div>{choice.item.detail}</div>}
@@ -272,13 +313,18 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
 
   useLayoutEffect(() => {
     if (disabled) setMenu(undefined);
-    else if (menu) popup.current?.focus({preventScroll: true});
+    else if (menu) {
+      popup.current?.focus({preventScroll: true});
+      popup.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({preventScroll: true});
+    }
   }, [menu, disabled]);
 
   useEffect(() => {
     if (!menu) return;
     const outside = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) setMenu(undefined);
+      if (root.current?.contains(event.target as Node)) return;
+      setMenu(undefined);
+      if (event.type === 'pointerdown') opener.current?.focus({preventScroll: true});
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
@@ -301,9 +347,75 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     root.current?.closest('form')?.querySelector('textarea')?.focus({preventScroll: true});
   }
 
+  useEffect(() => {
+    const targets = [files.current, images.current];
+    const restore = () => root.current?.closest('form')?.querySelector('textarea')?.focus({preventScroll:true});
+    for (const target of targets) target?.addEventListener('cancel', restore);
+    return () => {
+      for (const target of targets) target?.removeEventListener('cancel', restore);
+    };
+  }, []);
+
   function pick(input: HTMLInputElement | null) {
     setMenu(undefined);
-    input?.click();
+    if (!input) return;
+    // Set focus before opening the native picker. Even older CEF builds that
+    // omit the cancel event return to the draft. No transient listeners leak.
+    finish();
+    input.click();
+  }
+
+  function focusChoice(event: React.KeyboardEvent<HTMLElement>, choice: 'first'|'last'|'next',
+    reverse = false) {
+    const list = popup.current;
+    if (!list) return;
+    const choices = Array.from(list.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    if (!choices.length) return;
+    const current = choices.indexOf(event.target as HTMLButtonElement);
+    const index = choice === 'first' ? 0 : choice === 'last' ? choices.length - 1
+      : current < 0 ? 0 : (current + (reverse ? -1 : 1) + choices.length) % choices.length;
+    event.preventDefault();
+    const item = choices[index];
+    if (item) {
+      event.stopPropagation();
+      item.focus({preventScroll:true});
+      const row = item.getBoundingClientRect();
+      const offset = row.top - list.getBoundingClientRect().top - list.clientTop;
+      list.scrollTop = optionScroll(list.scrollTop, list.clientHeight, offset, row.height);
+    }
+  }
+
+  function onMenuKey(event: React.KeyboardEvent<HTMLElement>) {
+    const action = composerMenuKey(event.key, !!menu, composingKey(event.nativeEvent));
+    if (action.kind === 'none') return;
+    if (action.kind === 'escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(undefined);
+      const origin = opener.current?.getClientRects().length
+        ? opener.current : root.current?.querySelector<HTMLButtonElement>('button');
+      origin?.focus({preventScroll: true});
+      return;
+    }
+    if (action.kind === 'first' || action.kind === 'last' || action.kind === 'next') {
+      focusChoice(event, action.kind, action.kind === 'next' ? (event.key === 'Tab' ? event.shiftKey : action.reverse) : false);
+      return;
+    }
+    if (action.kind === 'select') {
+      if (!popup.current?.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (target && popup.current?.contains(target)) target.click();
+      else popup.current?.querySelector<HTMLButtonElement>('button:enabled')?.click();
+      return;
+    }
+    if (action.kind === 'open') {
+      const target = event.target as HTMLElement;
+      if (!root.current?.contains(target) || target.tagName === 'TEXTAREA') return;
+      const button = target.closest<HTMLButtonElement>('button[aria-label]');
+      if (button && !button.disabled) toggle(action.menu, button);
+    }
   }
 
   function trigger(name: Menu) {
@@ -314,18 +426,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     };
   }
 
-  return <div className="cm-composer-add" ref={root} onKeyDown={event => {
-    if (composingKey(event.nativeEvent)) return;
-    if (menu && event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setMenu(undefined);
-      // A resize can fold the original shortcut into the plus menu.
-      const origin = opener.current?.getClientRects().length
-        ? opener.current : root.current?.querySelector<HTMLButtonElement>('button');
-      origin?.focus({preventScroll: true});
-    }
-  }}>
+  return <div className="cm-composer-add" ref={root} onKeyDown={onMenuKey}>
     <button type="button" className="av-agent-mention-button" aria-label="添加附件、引用或 Skill" title="添加到本轮"
       disabled={disabled} {...trigger('add')}><Plus size={17} /></button>
     <button type="button" className="av-agent-mention-button" aria-label={referenceLabel}
@@ -352,23 +453,6 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       finish();
     }} />
     {menu && <div className="av-agent-mention-menu cm-composer-add-menu" id={menuId} key={menu} tabIndex={-1} ref={popup}
-      onKeyDown={event => {
-        if (composingKey(event.nativeEvent)) return;
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-        event.preventDefault();
-        const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
-        if (!choices.length) return;
-        const index = choices.indexOf(event.target as HTMLButtonElement);
-        const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1;
-        const choice = choices[next % choices.length];
-        if (choice) {
-          choice.focus({preventScroll: true});
-          const list = event.currentTarget;
-          const row = choice.getBoundingClientRect();
-          const offset = row.top - list.getBoundingClientRect().top - list.clientTop;
-          list.scrollTop = optionScroll(list.scrollTop, list.clientHeight, offset, row.height);
-        }
-      }}
       role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
         {outgoing && <p>填写交接说明，最多 2048 字节。</p>}
