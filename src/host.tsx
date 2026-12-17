@@ -58,6 +58,20 @@ export {
   AgentCommandPalette,
   AgentStatusFooterBar,
 } from '@auroraview/agent-ui/thread-hub';
+export {
+  AgentCollapsibleSection,
+  AgentCornerBadge,
+  AgentIconButton,
+  AgentStatusDot,
+} from '@auroraview/agent-ui/collapsible';
+export type {
+  AgentBadgeTone,
+  AgentCollapsibleSectionProps,
+  AgentCornerBadgeProps,
+  AgentCornerPosition,
+  AgentIconButtonProps,
+  AgentStatusDotProps,
+} from '@auroraview/agent-ui/collapsible';
 export { buildStrictRoutingDirectives } from './routing-directives.js';
 export type {
   DccMentionTarget,
