@@ -1,6 +1,6 @@
 import { stripControlDocuments, stripControlMarkersFromSource } from './control-markers.js';
 import { publishedImages } from './conversation/images.js';
-import type { AgentActivity, AgentActivityStatus } from './agent-ui/activity-model.js';
+import type { AgentActivity, AgentActivityStatus } from '@auroraview/agent-ui';
 
 import type { PublicDetail, TranscriptBlock, ConversationMode } from './conversation/transcript-types.js';
 export type { PublicDetail, TranscriptBlock, ConversationMode } from './conversation/transcript-types.js';

@@ -3,7 +3,7 @@ import {
   handoffConflict, incomingScope, targetScope,
   type HandoffChoice, type HandoffInstance,
 } from './handoff.js';
-import type { AgentTarget } from './agent-ui/composer-targets.js';
+import type { AgentTarget } from '@auroraview/agent-ui/composer-targets';
 
 export type MentionChoice = {kind: 'reference'; id: string} | HandoffChoice;
 

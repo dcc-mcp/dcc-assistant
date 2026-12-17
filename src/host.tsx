@@ -19,7 +19,7 @@ export {
   AgentSceneOutliner,
   AgentSlideOutlineCard,
   AgentDocumentPatchCard,
-} from './agent-ui/dcc-office-primitives.js';
+} from '@auroraview/agent-ui/dcc-primitives';
 export type {
   AgentNumberScrubberProps,
   AgentVectorInputProps,
@@ -28,7 +28,36 @@ export type {
   AgentSlideOutlineItem,
   AgentSlideOutlineCardProps,
   AgentDocumentPatchCardProps,
-} from './agent-ui/dcc-office-primitives.js';
+} from '@auroraview/agent-ui/dcc-primitives';
+export {
+  WorkItemsWorkspace,
+  WorkItemDetailDrawer,
+} from '@auroraview/agent-ui/work-tracker';
+export {
+  AgentDeliverableLibrary,
+  AgentThreadIssuePill,
+  AgentThreadOutputsPopover,
+} from '@auroraview/agent-ui/deliverables';
+export {
+  AgentSubagentSessionPane,
+  AgentSubagentHeaderControl,
+} from '@auroraview/agent-ui/subagents';
+export {
+  AgentDccDiscoveryPanel,
+  AgentOnboardingWizard,
+  AgentWhatsNewModal,
+  AgentCoachPopover,
+  AgentOnboardingChecklist,
+  AgentStudioDeployPanel,
+  AgentInstallerProgressShell,
+} from '@auroraview/agent-ui/onboarding';
+export {
+  AgentFederatedThreadHub,
+  AgentInstanceGroupList,
+  AgentEnginePicker,
+  AgentCommandPalette,
+  AgentStatusFooterBar,
+} from '@auroraview/agent-ui/thread-hub';
 export { buildStrictRoutingDirectives } from './routing-directives.js';
 export type {
   DccMentionTarget,

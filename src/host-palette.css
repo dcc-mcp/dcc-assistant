@@ -96,7 +96,7 @@
   line-height: 1.6;
 }
 [data-dcc-host].cm-workbench .cm-chat-header,
-[data-dcc-host].cm-workbench .av-workspace-toolbar,
+[data-dcc-host].cm-workbench :is(.av-workspace-toolbar, .av-agent-workspace-toolbar),
 [data-dcc-host].cm-workbench .cm-history { background: var(--dc-panel); color: var(--dc-text); }
 [data-dcc-host] .dc-context {
   flex: none; max-block-size: min(8rem, 22dvh); overflow: auto;

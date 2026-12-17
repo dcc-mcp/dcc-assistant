@@ -1,6 +1,6 @@
 import { useAui } from '@assistant-ui/react';
 import { useEffect, useRef, useState } from 'react';
-import { AgentVoiceButton } from '../agent-ui/composer-controls.js';
+import { AgentVoiceButton } from '@auroraview/agent-ui/composer-controls';
 import { newRecordingId, preferredLanguage, type DictationCapability, type DictationTransport } from '../dictation.js';
 import { appendTranscript, nativeRecognitionError } from './speechRecognition.js';
 import { startDictation, type DraftUpdate } from './dictation-driver.js';

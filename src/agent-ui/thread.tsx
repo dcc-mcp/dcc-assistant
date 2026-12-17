@@ -1,6 +1,6 @@
 "use client";
 
-import { AgentComposerFooter } from "./composer-controls.js";
+import { AgentComposerFooter } from "@auroraview/agent-ui/composer-controls";
 
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { observeQtScale } from '../qt-display.js';
@@ -13,12 +13,10 @@ import {
   unstable_useComposerInputHistory, unstable_useTriggerPopoverAriaProps,
   type AppendMessage, type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "./composer-targets.js";
+import { ComposerSkillMenu, ComposerSkillSelections, ComposerTarget, ComposerTargetMenu, ComposerTargetButton, type AgentComposerSkills, type AgentComposerTargets } from "@auroraview/agent-ui/composer-targets";
 import { currentDetails, publicDetails, publicReply, projectTranscript, transcriptText,
   type PublicDetail, type ConversationMode, type TranscriptBlock, type RunIdentity } from '../presentation.js';
-import { AgentActivityList } from "./activity.js";
-
-import { CompositionBoundary, editsText } from "./input-boundary.js";
+import { AgentActivityList, CompositionBoundary, editsText, composerLayout, type ComposerBehavior } from "@auroraview/agent-ui";
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
 import { displayedBlocks, type ActivityDisplay } from '../conversation/preferences.js';
 import { AssistantReplyFrame, ComposerFrame, UserBubble } from '../conversation/DialogFrame.js';
@@ -90,7 +88,7 @@ const Presentation = createContext<{
   renderAssistantExtension?: (messageId: string) => ReactNode;
 }>({});
 
-export type ComposerBehavior = Pick<ComponentProps<typeof ComposerPrimitive.Input>, 'minRows' | 'maxRows' | 'enterKeyHint' | 'onKeyDown'>;
+export { composerLayout, type ComposerBehavior };
 
 export interface AgentThreadProps {
   activityDisplay?: ActivityDisplay;
@@ -315,18 +313,7 @@ export function useThreadMessages({messages, pending, sessionId, runBusy = true}
   }, [messages, history, pending, sessionId, pendingId, runBusy]);
 }
 
-// Measure the editor and actions together. A picker may cover old turns
-// and selections but must leave the input, cancel button and notices clear.
-export function composerLayout(width: number, height: number, formHeight: number,
-  spaceAboveBottom: number, editorHeight = 56) {
-  const size = width < 300 ? 'mini' : width < 350 ? 'small' : width < 460 ? 'medium' : 'large';
-  const room = Math.max(0, Math.floor(Math.min(height, spaceAboveBottom)) - (height < 130 ? 1 : 6));
-  const bottom = Math.min(Math.ceil(formHeight) + 6, Math.max(Math.ceil(editorHeight), room - 128));
-  // Keyboard hints are supplementary. Keep the actions and send/stop target
-  // stable before revealing text, even on very wide, shallow dock layouts.
-  const hint = width < 560 || height < 240 ? 'none' : width < 680 ? 'send' : 'full';
-  return {size, hint, height: Math.floor(height), bottom, menuHeight: Math.max(0, room - bottom)};
-}
+// Re-exported from @auroraview/agent-ui above (`composerLayout`).
 
 function useComposerLayout() {
   const thread = useRef<HTMLDivElement>(null);
