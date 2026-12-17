@@ -58,6 +58,71 @@ export {
   AgentCommandPalette,
   AgentStatusFooterBar,
 } from '@auroraview/agent-ui/thread-hub';
+export {
+  AgentCollapsibleSection,
+  AgentCornerBadge,
+  AgentIconButton,
+  AgentStatusDot,
+} from '@auroraview/agent-ui/collapsible';
+export type {
+  AgentBadgeTone,
+  AgentCollapsibleSectionProps,
+  AgentCornerBadgeProps,
+  AgentCornerPosition,
+  AgentIconButtonProps,
+  AgentStatusDotProps,
+} from '@auroraview/agent-ui/collapsible';
+export {
+  AgentDecodedImageCache,
+  AgentFeedViewCache,
+  AgentProgressiveFeed,
+  distributeMasonryColumns,
+} from '@auroraview/agent-ui/feed';
+export type {
+  AgentFeedLayout,
+  AgentProgressiveFeedLabels,
+  AgentProgressiveFeedProps,
+} from '@auroraview/agent-ui/feed';
+export {
+  AgentActionLinkChip,
+  AgentActionLinkMenu,
+  AgentCommandConfirmDialog,
+  AgentLinkGlyph,
+  DEFAULT_AGENT_LINK_REGISTRY,
+  buildAppRouteUri,
+  buildCommandLinkUri,
+  createAgentLinkRegistry,
+  safeAgentLinkUrlTransform,
+} from '@auroraview/agent-ui/link-protocol';
+export type {
+  AgentActionLinkChipProps,
+  AgentActionLinkMenuProps,
+  AgentCommandConfirmDialogProps,
+  AgentLinkContextAction,
+  AgentLinkHostCapabilities,
+  AgentLinkProtocolRegistry,
+  ParsedAgentActionLink,
+} from '@auroraview/agent-ui/link-protocol';
+export {
+  AgentTeachingCoachOverlay,
+  AgentTeachingIsland,
+  AgentTeachingSpotlight,
+  useTeachingCoach,
+} from '@auroraview/agent-ui/teaching-coach';
+export type {
+  AgentTeachingCoachLabels,
+  AgentTeachingCoachOverlayProps,
+  AgentTeachingCorrection,
+  AgentTeachingFlow,
+  AgentTeachingIslandProps,
+  AgentTeachingMode,
+  AgentTeachingPlacement,
+  AgentTeachingRect,
+  AgentTeachingSpotlightProps,
+  AgentTeachingStatus,
+  AgentTeachingStep,
+  AgentTeachingSurface,
+} from '@auroraview/agent-ui/teaching-coach';
 export { buildStrictRoutingDirectives } from './routing-directives.js';
 export type {
   DccMentionTarget,
