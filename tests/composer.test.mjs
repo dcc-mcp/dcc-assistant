@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   acceptFiles, clipboardFiles, composerSource, encodeAttachment, prepareTurn, selectionError,
 } from '../.test-build/composer.js';
-import { composerLayout } from '../.test-build/agent-ui/thread.js';
-import { matchSkill, matchTarget } from '../.test-build/agent-ui/composer-targets.js';
+import { composerLayout } from '@auroraview/agent-ui';
+import { matchSkill, matchTarget } from '@auroraview/agent-ui/composer-targets';
 import { ComposerPicker } from '../.test-build/cuemesh/Composer.js';
 import CueMeshThread from '../.test-build/cuemesh/Thread.js';
 import { scenePrompt } from '../.test-build/scene-prompt.js';

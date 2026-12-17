@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {CompositionBoundary,editsText} from '../.test-build/agent-ui/input-boundary.js';
-import {composerLayout} from '../.test-build/agent-ui/thread.js';
+import {CompositionBoundary,editsText,composerLayout} from '@auroraview/agent-ui';
 
 const key=(key,timeStamp,patch={})=>({key,timeStamp,...patch});
 

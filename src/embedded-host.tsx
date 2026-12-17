@@ -2,7 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { CornerUpLeft } from 'lucide-react';
 import { hostComposerKey, hostPolicy, hostSubmitMode, type HostAppearance } from './conversation/HostTheme.js';
 import { dialogPalette } from './dialog-palette.js';
-import type { ComposerBehavior } from './agent-ui/thread.js';
+import type { ComposerBehavior } from '@auroraview/agent-ui';
 
 /** Only a scoped client snapshot can select a host. Mono/brand controls stay native. */
 export function embeddedHost(host?: HostAppearance) {

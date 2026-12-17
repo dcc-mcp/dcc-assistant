@@ -13,7 +13,7 @@ import {
 } from '../handoff.js';
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
 import { optionScroll } from '../conversation/reading-layout.js';
-import { composingKey } from '../agent-ui/composer-targets.js';
+import { composingKey } from '@auroraview/agent-ui/composer-targets';
 
 export function useComposerContext(source: ComposerSource | undefined, sessionId?: string) {
   const [files, setFiles] = useState<File[]>([]);

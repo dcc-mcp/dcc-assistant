@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { composerSource } from '../.test-build/composer.js';
-import { composingKey, matchingTargets, matchTarget, usePickerItems } from '../.test-build/agent-ui/composer-targets.js';
+import { composingKey, matchingTargets, matchTarget, usePickerItems } from '@auroraview/agent-ui/composer-targets';
 import { mentionOptions } from '../.test-build/mentions.js';
 import { expiredHandoff } from '../.test-build/handoff.js';
 import { ComposerPicker, ComposerSelections, HandoffResult, useComposerContext } from '../.test-build/cuemesh/Composer.js';

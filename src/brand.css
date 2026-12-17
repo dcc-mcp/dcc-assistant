@@ -69,13 +69,13 @@
 .cm-workbench .av-agent-thread .dc-reply .dc-copy { min-height: 44px; min-width: 44px; }
 @container (max-width: 420px) {
   .cm-workbench .dc-host-newline { display: none; }
-  .cm-workbench .av-workspace-toolbar .av-agent-navigation { gap: 2px; min-width: 0; padding: 0; }
+  .cm-workbench :is(.av-workspace-toolbar, .av-agent-workspace-toolbar) .av-agent-navigation { gap: 2px; min-width: 0; padding: 0; }
 }
 @container (max-width: 640px) {
   .dcc-buddy-lockup { display: none; }
 }
 @container (max-width: 520px) {
   .cm-mode-picker > span { display: none; }
-  .cm-workbench .av-workspace-toolbar { gap: 4px; padding-inline: 8px; }
+  .cm-workbench :is(.av-workspace-toolbar, .av-agent-workspace-toolbar) { gap: 4px; padding-inline: 8px; }
   .cm-workbench .cm-chat-header { padding-inline: 12px; }
 }

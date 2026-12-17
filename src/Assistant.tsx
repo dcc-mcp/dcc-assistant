@@ -1,5 +1,5 @@
 import { SessionDrafts, type DraftOwner } from './session-drafts.js';
-import { AgentProjectPicker } from './agent-ui/composer-controls.js';
+import { AgentProjectPicker } from '@auroraview/agent-ui/composer-controls';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CodeXml, Moon, Sun, SquarePen } from 'lucide-react';

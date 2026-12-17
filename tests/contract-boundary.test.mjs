@@ -74,10 +74,8 @@ test('read aloud avoids remote voices and does not narrate code blocks or link t
   assert.equal(spokenText('# 结果\n~~~py\nnever_execute()\n~~~\n[详见](file:///private)').includes('private'),false);
   assert.doesNotMatch(spokenText('检查\n~~~py\nnever_execute()\n~~~\n完成'),/never_execute/);
 });
-test('the checked-in input controls exactly match the reviewed AuroraView component',async()=>{
-  const lock=JSON.parse(await readFile('docs/composer-controls.lock.json','utf8'));
-  const source=(await readFile('src/agent-ui/composer-controls.tsx','utf8')).replaceAll('\r\n','\n');
-  assert.equal(lock.source,'try-auroraview/auroraview-agent-ui');
-  assert.match(lock.revision,/^[a-f0-9]{40}$/);
-  assert.equal(createHash('sha256').update(source).digest('hex'),lock.sha256['src/composer-controls.tsx']);
+test('the workspace consumes the pinned @auroraview/agent-ui release package directly',async()=>{
+  const pkg=JSON.parse(await readFile('package.json','utf8'));
+  const dep=pkg.dependencies?.['@auroraview/agent-ui'] ?? '';
+  assert.match(dep,/try-auroraview\/auroraview-agent-ui\/releases\/download\/v\d+\.\d+\.\d+\/auroraview-agent-ui-\d+\.\d+\.\d+\.tgz$/);
 });

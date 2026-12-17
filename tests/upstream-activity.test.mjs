@@ -8,8 +8,9 @@ import {
   mergeAgentActivities,
   parseAgentActivityFences,
   readAgentActivities,
-} from "../.test-build/agent-ui/activity-model.js";
-import { AgentActivityList, parseUnifiedDiff } from "../.test-build/agent-ui/activity.js";
+  AgentActivityList,
+  parseUnifiedDiff,
+} from "@auroraview/agent-ui";
 import { AgentThread } from "../.test-build/agent-ui/thread.js";
 
 test("validated activity fences produce tool, command, and diff projections", () => {
@@ -114,7 +115,7 @@ test("AgentThread renders input, active streaming state, and host messages", () 
 });
 
 test("conversation CSS keeps a centered readable line length", async () => {
-  const css = await readFile(new URL("../src/agent-ui/styles.css", import.meta.url), "utf8");
+  const css = await readFile(new URL("../node_modules/@auroraview/agent-ui/src/styles.css", import.meta.url), "utf8");
   assert.match(css, /max-width:\s*55rem/);
   assert.match(css, /container-type:\s*inline-size/);
   assert.match(css, /av-agent-activity-status\[data-status="running"\]/);

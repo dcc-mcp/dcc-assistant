@@ -30,7 +30,6 @@
     "dist/src/conversation/Gallery.d.ts",
     "dist/src/conversation/HostTheme.d.ts",
     "dist/src/presentation.d.ts",
-    "dist/src/agent-ui/activity-model.d.ts",
     "dist/styles.css",
     "dist/styles.css.d.ts",
     "LICENSE",

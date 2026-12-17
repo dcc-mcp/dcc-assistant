@@ -1,6 +1,27 @@
 import { defineConfig } from 'vite';
+
+// Embedded DCC hosts keep one responsive column independent of native dock
+// placement (docs/embedded-hosts.md). Drop legacy dock-branching selectors
+// bundled from upstream `@auroraview/agent-ui/skins.css`.
+const stripLegacyDockRules = {
+  postcssPlugin: 'dcc-assistant-strip-legacy-dock-rules',
+  Rule(rule: { selector: string; parent?: { type?: string; nodes?: unknown[]; remove?: () => void }; remove: () => void }) {
+    if (!rule.selector.includes('[data-dcc-dock')) return;
+    const parent = rule.parent;
+    rule.remove();
+    if (parent?.type === 'atrule' && Array.isArray(parent.nodes) && parent.nodes.length === 0) {
+      parent.remove?.();
+    }
+  },
+};
+
 export default defineConfig({
   base: './',
+  css: {
+    postcss: {
+      plugins: [stripLegacyDockRules],
+    },
+  },
   build: {
     target: 'chrome90',
     // The host contract loads one stylesheet from the archive index.

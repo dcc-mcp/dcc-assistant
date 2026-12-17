@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'rea
 import { useAui, useAuiState } from '@assistant-ui/react';
 import type { DraftOwner, SessionDrafts } from '../session-drafts.js';
 import { AgentThread, type AgentThreadProps, type AgentPendingTurn, type ComposerBehavior } from '../agent-ui/thread.js';
-import type { AgentComposerSkills, AgentComposerTargets } from '../agent-ui/composer-targets.js';
+import type { AgentComposerSkills, AgentComposerTargets } from '@auroraview/agent-ui/composer-targets';
 import type { Message } from '../client.js';
 import { isBusyState, personaLabels, personaState } from '../brand/portrait.js';
 import type { PersonaState } from '../conversation/Persona.js';

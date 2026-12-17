@@ -5,7 +5,7 @@ const sections=[];
 for (const [directory,entry] of Object.entries(lock.packages)) {
   if (!directory || entry.dev) continue;
   const meta=JSON.parse(await readFile(directory+'/package.json','utf8'));
-  assert.ok(['MIT','ISC','BSD-3-Clause','0BSD'].includes(meta.license),`Review changed license for ${meta.name}: ${meta.license}`);
+  assert.ok(['MIT','ISC','BSD-2-Clause','BSD-3-Clause','0BSD','Apache-2.0'].includes(meta.license),`Review changed license for ${meta.name}: ${meta.license}`);
   const files=(await readdir(directory,{withFileTypes:true})).filter(x=>x.isFile()&&/^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i.test(x.name)).map(x=>directory+'/'+x.name).sort();
   if (!files.length && ['use-composed-ref@1.4.0','react-remove-scroll-bar@2.3.8'].includes(`${meta.name}@${meta.version}`)) files.push(`legal/${meta.name}-LICENSE`);
   assert.ok(files.length,`Missing notice for ${meta.name}@${meta.version}`);
