@@ -123,6 +123,40 @@ export type {
   AgentTeachingStep,
   AgentTeachingSurface,
 } from '@auroraview/agent-ui/teaching-coach';
+export {
+  AgentDiagramBlock,
+  layoutFlowchartDiagram,
+  parseMermaidDiagram,
+} from '@auroraview/agent-ui/diagrams';
+export type {
+  AgentDiagramBlockProps,
+  ParsedAgentDiagram,
+} from '@auroraview/agent-ui/diagrams';
+export {
+  AgentProjectSessionTree,
+  AgentWorkerEmblem,
+  buildProjectSessionTree,
+} from '@auroraview/agent-ui/session-tree';
+export type {
+  AgentProjectGroup,
+  AgentProjectSessionItem,
+  AgentProjectSessionTreeProps,
+  AgentSessionTreeNode,
+} from '@auroraview/agent-ui/session-tree';
+export {
+  AgentFileArtifactCard,
+  AgentSessionInspectorPanel,
+  AgentTurnScrubberRail,
+  AgentTurnTraceBar,
+  detectFileArtifactKind,
+} from '@auroraview/agent-ui/message-rich';
+export type {
+  AgentFileArtifactCardProps,
+  AgentSessionInspectorPanelProps,
+  AgentTurnScrubberItem,
+  AgentTurnTraceBarProps,
+  AgentTurnTraceStep,
+} from '@auroraview/agent-ui/message-rich';
 export { buildStrictRoutingDirectives } from './routing-directives.js';
 export type {
   DccMentionTarget,
