@@ -107,6 +107,8 @@ export interface AgentThreadProps {
   onDrop?: ComponentProps<typeof ComposerPrimitive.Root>['onDrop'];
   sendContent?: ReactNode;
   onSend: (content: string) => Promise<void>;
+  /** An accepted supplement may clear only the unchanged draft. */
+  onRunInput?: (text: string) => Promise<boolean>;
   onCancel?: () => Promise<void>;
   controls?: ReactNode;
   composerActions?: ReactNode;
@@ -378,7 +380,7 @@ function useComposerLayout() {
 }
 
 export function AgentThread({
-  composerContent, composerActions, sendContent, onPaste, onDrop,
+  composerContent, composerActions, sendContent, onPaste, onDrop, onRunInput,
   mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
@@ -423,7 +425,16 @@ export function AgentThread({
         </ThreadPrimitive.ScrollToBottom>
         <ComposerPrimitive.TriggerPopoverRoot>
           <ComposerPrimitive.Root className="dc-compose-form" ref={form}
-            onSubmit={event => { if (!enabled || pending) event.preventDefault(); }}
+            onSubmit={event => {
+              if (!enabled || pending) event.preventDefault();
+              if (!pending || !onRunInput) return;
+              // Keep assistant-ui's normal send/cancel lifecycle out of a running turn.
+              const composer = runtime.thread.composer;
+              const draft = composer.getState().text;
+              if (draft.trim()) void onRunInput(draft).then(accepted => {
+                if (accepted && composer.getState().text === draft) composer.setText('');
+              });
+            }}
             onDragOver={event => {
               if (!event.dataTransfer.types.includes('Files')) return;
               event.preventDefault();

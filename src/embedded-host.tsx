@@ -30,9 +30,9 @@ export function HostReturn({host, onReturn}: {host: Embedded; onReturn: () => vo
   </button>;
 }
 
-export function HostHint({host}: {host: Embedded}) {
+export function HostHint({host, action = '发送'}: {host: Embedded; action?: string}) {
   const mod = host.mode === 'ctrlEnter';
-  return <span className="dc-host-hint"><span><kbd>{mod ? 'Ctrl / ⌘ + Enter' : 'Enter'}</kbd> 发送</span>
+  return <span className="dc-host-hint"><span><kbd>{mod ? 'Ctrl / ⌘ + Enter' : 'Enter'}</kbd> {action}</span>
     <span className="dc-host-newline"><kbd>{mod ? 'Enter' : 'Shift + Enter'}</kbd> 换行</span></span>;
 }
 

@@ -1,5 +1,6 @@
 import { dictationCapability, dictationIntent, dictationResult, type DictationTransport } from './dictation.js';
-import { currentSession, offline, sameRun, scoped, sendContext, type AssistantClient, type ViewState } from './client.js';
+import { allowsRunInput, currentSession, offline, sameRun, scoped, sendContext, type AssistantClient, type ViewState } from './client.js';
+import { runInputRequest, type RunInputRequest } from './run-input.js';
 import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
@@ -22,6 +23,8 @@ export interface HostTransport {
   /** Only on explicit generation-capable hosts. Frames must carry `attempt`. */
   progressAttempts?: true;
   dispatch(intent: HostIntent): Promise<unknown>;
+  /** Dedicated authenticated host operation, separate from legacy dispatch. */
+  postRunInput?(request: RunInputRequest): Promise<unknown>;
   /** Optional separate host capability. Never sent through the four-intent bridge. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
   /** Narrow native directory picker. No path or permission crosses the bridge. */
@@ -61,6 +64,8 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
     composer: sessionId ? composerCapabilities(value.composer, client.instanceId) : undefined,
     notice: sessionId ? value.notice : undefined, outcome: sessionId ? value.outcome : undefined,
     canCreate: value.canCreate === true, canSend: !!sessionId && !pending && value.canSend === true,
+    canSubmitInput: !!client.submitRunInput && value.canSubmitInput === true && !!pending && validRun(pending) &&
+      !value.notice && !value.outcome,
     canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
     workspace: workspaceCapability(value.workspace),
     dictation: sessionId && client.dictation ? dictationCapability(value.dictation) : undefined,
@@ -160,7 +165,10 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     if (closed || id !== instanceId || !snapshot.connected || !snapshot.agent) throw new Error('Host disconnected');
     return snapshot.agent;
   }
-  async function dispatch(id: string, intent: HostIntent, mode?: 'coding' | 'simple') {
+  type InputIntent = {type:'runInput'; request:RunInputRequest};
+  function dispatch(id: string, intent: InputIntent): Promise<unknown>;
+  function dispatch(id: string, intent: HostIntent, mode?: 'coding' | 'simple'): Promise<void>;
+  async function dispatch(id: string, intent: HostIntent | InputIntent, mode?: 'coding' | 'simple') {
     const rendered = snapshot;
     const agent = requireBinding(id);
     if (writing || recorder) throw new Error('Host operation pending');
@@ -169,11 +177,22 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     try {
       // A refresh already in progress may have revoked a capability since the UI last rendered.
       if (reading) await reading;
+      // Progress-only reads do not report revocations or approval fences.
+      if (intent.type === 'runInput') await refresh();
       if (requireBinding(id).id !== agent.id || snapshot.sessionId !== rendered.sessionId ||
           ((snapshot.pending || rendered.pending) && !sameRun(snapshot.pending, rendered.pending))) {
         throw new Error('Host scope changed');
       }
       const session = currentSession(snapshot);
+      if (intent.type === 'runInput') {
+        const {request} = intent;
+        if (!bridge.postRunInput || !allowsRunInput(rendered) || !allowsRunInput(snapshot) ||
+            session?.id !== request.sessionId || !sameRun(snapshot.pending, {key:request.runKey, attempt:request.attempt})) {
+          throw new Error('Host run input unavailable');
+        }
+        try { return await bridge.postRunInput(request); }
+        finally { await refresh(); }
+      }
       const allowed = intent.type === 'cancel'
         ? snapshot.canCancel && session?.id === intent.sessionId && snapshot.pending?.key === intent.runKey
         : !snapshot.pending && (intent.type === 'createSession'
@@ -212,6 +231,10 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}, mode),
     cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
   };
+  if (typeof bridge.postRunInput === 'function') {
+    client.submitRunInput = async (id, sessionId, run, body) =>
+      dispatch(id, {type:'runInput', request:runInputRequest(sessionId, run, body)});
+  }
   if (typeof bridge.dictation === 'function') {
     const invoke = bridge.dictation.bind(bridge);
     client.dictation = async input => {

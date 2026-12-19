@@ -8,6 +8,7 @@ import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
 import { checkedInspection, checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
 import { checkedWorkspace, type WorkspaceCapability } from './workspace.js';
+import { checkedInputBody, inputReceipt, type RunInputBody } from './run-input.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent {
@@ -40,6 +41,8 @@ export interface ViewState {
   /** Pre-approved, safe user-facing notice; supplied by the owning host for the current session. */
   notice?: HostNotice;
   canSend: boolean;
+  /** Independent grant for text on the current pending attempt only. */
+  canSubmitInput?: boolean;
   canCancel: boolean;
   canCreate: boolean;
   /** Opt-in, session-scoped capabilities. An absent composer retains plain text sends. */
@@ -64,6 +67,7 @@ export interface AssistantClient {
   openSession(instanceId: string, id: string): Promise<void>;
   createSession(instanceId: string, agentId: string): Promise<void>;
   send(instanceId: string, sessionId: string, text: string, context?: TurnContext, mode?: 'coding' | 'simple'): Promise<void>;
+  submitRunInput?(instanceId: string, sessionId: string, run: RunIdentity, body: RunInputBody): Promise<unknown>;
   cancel(instanceId: string, sessionId: string, runKey: string): Promise<void>;
 }
 const empty: ViewState = Object.freeze({ connected: false, instanceId: '', sessions: [], messages: [], canSend: false, canCancel: false, canCreate: false });
@@ -105,11 +109,31 @@ export type Intent =
   | {kind: 'returnFocus'}
   | {kind: 'chooseWorkspace'}
   | {kind: 'clearWorkspace'; workspaceId: string};
-/** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
-export async function act(client: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
+function checkedView(client: AssistantClient | undefined, rendered: ViewState) {
   const latest = client && scoped(client, client.getSnapshot());
   if (!client || !latest?.connected || !latest.agent || !rendered.connected || rendered.instanceId !== latest.instanceId || rendered.agent?.id !== latest.agent.id || rendered.sessionId !== latest.sessionId ||
       hostPolicy(rendered.host?.id)?.id !== hostPolicy(latest.host?.id)?.id) throw new Error('会话连接已更改，请重试。');
+  return {client, latest, agent:latest.agent};
+}
+
+export function allowsRunInput(view: ViewState) {
+  return view.canSubmitInput === true && !!currentSession(view) && !!view.pending && validRun(view.pending) &&
+    !view.notice && !view.outcome;
+}
+
+export async function submitRunInput(binding: AssistantClient | undefined, rendered: ViewState, body: RunInputBody) {
+  const {client, latest} = checkedView(binding, rendered);
+  const run = latest.pending;
+  if (!client.submitRunInput || !run || !allowsRunInput(rendered) || !allowsRunInput(latest) ||
+      !sameRun(rendered.pending, run)) throw new Error('Run input unavailable');
+  const receipt = await client.submitRunInput(latest.instanceId, latest.sessionId!,
+    {key:run.key, attempt:run.attempt}, checkedInputBody(body));
+  return inputReceipt(receipt, run.key);
+}
+
+/** Re-check against the latest snapshot; do not send a stale composer to a new conversation. */
+export async function act(binding: AssistantClient | undefined, rendered: ViewState, intent: Intent): Promise<void> {
+  const {client, latest, agent} = checkedView(binding, rendered);
   const instance = latest.instanceId, session = currentSession(latest);
   if (intent.kind === 'returnFocus') {
     const host = hostPolicy(latest.host?.id);
@@ -133,7 +157,7 @@ export async function act(client: AssistantClient | undefined, rendered: ViewSta
   if (intent.kind === 'cancel' && session && latest.canCancel === true && !latest.outcome && !rendered.outcome && latest.pending &&
       sameRun(latest.pending, rendered.pending)) return client.cancel(instance, session.id, latest.pending.key);
   if (!latest.pending && !rendered.pending) {
-    if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, latest.agent.id);
+    if (intent.kind === 'create' && latest.canCreate === true) return client.createSession(instance, agent.id);
     if (intent.kind === 'open' && latest.sessions.some(s => s.id === intent.id && s.agent_id === latest.agent?.id)) return client.openSession(instance, intent.id);
     if (intent.kind === 'send' && session && latest.canSend === true && rendered.canSend === true && intent.text.trim()) {
       // Preserve indentation and trailing line breaks in code and pasted snippets.

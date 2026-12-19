@@ -10,6 +10,7 @@ The native SDK and the legacy Unreal entry import `mountHostAssistant` from the 
 const unmount = mountHostAssistant(container, instanceId, {
   read: readApprovedSnapshot,
   dispatch: dispatchScopedIntent,
+  postRunInput: optionalScopedRunInput,
   returnHostFocus: optionalNativeFocusCallback,
   chooseWorkspace: optionalChooseWorkspace,
   clearWorkspace: optionalClearWorkspace,
@@ -21,6 +22,27 @@ This adapter keeps credentials and service discovery entirely outside web code. 
 Two further narrow native capabilities are available on version 0.1.4. `chooseWorkspace(sessionId)` requests an OS directory picker on the trusted native side and `clearWorkspace(sessionId, workspaceId)` removes an existing selection. Neither takes a path, permission, token or raw command. The web adapter prefixes both with `instanceId`, reuses the same serialized write boundary and re-reads the full snapshot after completion. A cancelled picker leaves the prior selection untouched. The client exposes the same methods as `AssistantClient.chooseWorkspace(instanceId, sessionId)` and `clearWorkspace(instanceId, sessionId, workspaceId)`.
 
 See the [offline integration audit](host-integration-audit.md) for the observed SDK and Desktop boundaries. The browser package targets a WebView. Use the Vite SSR tests for offline rendering.
+
+## Supplement a running turn
+
+The embedded composer offers 补充 alongside Stop only when the host explicitly grants
+`canSubmitInput: true` on the current snapshot and implements `postRunInput(request)`.
+The legacy four-intent bridge alone keeps drafts editable and shows an unavailable hint.
+Ordinary send, cancellation and approval remain separate. Text is the only supported input.
+
+The host must bind the instance, agent, session, run and attempt again before forwarding.
+Use the authoritative CueMesh run ID for `pending.key`. Verify the fixed method and path
+against that ID in native code. Never accept an arbitrary URL or forward the entire envelope.
+For example, after authorizing the operation, the host sends just `request.body` to
+`POST /api/v1/runs/{id}/inputs` as JSON with `content` and `idempotency_key`.
+Return the parsed CueMesh receipt with `run_id`, `outcome` and `reason`. Reject HTTP
+failures with numeric `status`. A 404, 405 or 501 disables supplements for this attempt.
+Direct clients implement `submitRunInput(instanceId, sessionId, {key, attempt}, body)`.
+
+`queued` means pending delivery, including next-turn fallback. `steered` means runtime
+acceptance. `refused` and unconfirmed writes retain the draft. Only an explicit retry
+reuses the key for unchanged text on the same attempt. Nothing is replayed on a poll.
+Native SDK adoption requires a verified web bundle and the dedicated host operation.
 
 ## Snapshot
 
