@@ -124,7 +124,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
     items: skillItems ?? [], selectedIds, maxSelections: 1,
     label: '选择本轮 Skill', selectionLabel: '本轮已选 Skill', removeLabel: '移除',
     emptyLabel: skill ? '每轮限一个 Skill，请先移除已选项' : '没有匹配的可用 Skill',
-    onSelect: context.selectSkill, onRemove: context.removeSkill, disabled: removalDisabled || !!outgoing,
+    onSelect: disabled ? () => {} : context.selectSkill, onRemove: context.removeSkill,
+    disabled: removalDisabled || !!outgoing,
   } : hostSkills;
   const placeholder = outgoing ? '填写交接说明（最多 2048 字节）…' : composer
     ? ['描述任务', targets && (exchanges ? '@ 引用或交接' : '@ 引用会话'), !!skillItems?.length && '$ 选 Skill'].filter(Boolean).join('，') + '…'

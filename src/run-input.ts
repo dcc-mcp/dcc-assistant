@@ -66,21 +66,34 @@ export const unavailable = '当前任务暂不支持补充，可在结束后发�
 /** Keep unresolved writes scoped to their original session and run attempt. */
 export class RunInputDraft {
   private readonly keys = new Map<string, string>();
+  private readonly keyCapacity = 16;
   private writing = false;
+
+  private remember(identity: string, key: string) {
+    if (this.keys.size >= this.keyCapacity && !this.keys.has(identity)) {
+      this.keys.delete(this.keys.keys().next().value!);
+    }
+    this.keys.set(identity, key);
+  }
 
   async submit(content: string, send: (body: RunInputBody) => Promise<InputResult>,
     binding?: {scope: string; owner: DraftOwner; drafts: SessionDrafts}): Promise<InputResult | undefined> {
     if (this.writing || !content.trim()) return;
     this.writing = true;
+    let identity = '';
+    let key = '';
+    let fresh = false;
     try {
-      const identity = JSON.stringify([binding?.scope, content]);
-      let key = this.keys.get(identity);
-      if (!key) {
+      identity = JSON.stringify([binding?.scope, content]);
+      const stored = this.keys.get(identity);
+      key = stored ?? '';
+      fresh = !stored;
+      if (fresh) {
         // Chromium 90 predates crypto.randomUUID.
         key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
-        this.keys.set(identity, key);
       }
       const result = await send({content, idempotency_key:key});
+      if (fresh) this.remember(identity, key);
       if (result.accepted) {
         this.keys.delete(identity);
         // A failed post-write read can unmount the submitting composer before this receipt.
@@ -89,6 +102,7 @@ export class RunInputDraft {
       return result;
     } catch (error) {
       if (error instanceof InputNotSent) return {accepted:false, message:'补充未发送，请检查当前任务。已保留草稿。'};
+      if (fresh) this.remember(identity, key);
       const status = (error as {status?: number} | null)?.status;
       const unsupported = status === 404 || status === 405 || status === 501;
       return {accepted:false, unsupported, message:unsupported ? unavailable

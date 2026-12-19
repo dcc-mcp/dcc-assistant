@@ -143,7 +143,7 @@ export function Assistant({client, motionPreference}: {
   };
   const [speakingIn, setSpeakingIn] = useState<string>();
   const recording = speakingIn === scope;
-  const enabled = !!session && view.canSend && !busy && !pending && !recording;
+  const enabled = !!session && view.canSend && !busy && !pending && !recording && !supplementBusy;
   const canSupplement = !!embedded && !!client?.submitRunInput && allowsRunInput(view) && !currentReceipt?.unsupported;
   const inputNotice = embedded && pending && !settled && !notice &&
     (canSupplement ? currentReceipt?.message : unavailable);
@@ -163,7 +163,7 @@ export function Assistant({client, motionPreference}: {
       setSupplementBusy(false);
     }
   };
-  const locked = !view.connected || busy || !!view.pending || recording;
+  const locked = !view.connected || busy || supplementBusy || !!view.pending || recording;
   const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   const workspace = view.workspace?.supported ? view.workspace : undefined;
@@ -177,7 +177,7 @@ export function Assistant({client, motionPreference}: {
   const voice = session && view.dictation && client?.dictation
     ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
         preferredLocale={preferences?.dictationLocale}
-        disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
+        disabled={!!pending || busy || supplementBusy || !view.canSend || panel !== 'conversation'}
         onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
   const fields = embedded && session ? <HostFields key={'context-' + scope} host={view.host} /> : null;
@@ -248,10 +248,11 @@ export function Assistant({client, motionPreference}: {
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
-        composerBehavior={embedded && composerBehavior(embedded, enabled || (canSupplement && !busy && !recording), returnToHost)}
+        composerBehavior={embedded && composerBehavior(embedded,
+          enabled || (canSupplement && !busy && !supplementBusy && !recording), returnToHost)}
         onRunInput={canSupplement ? supplement : undefined}
         inputBusy={busy || recording || supplementBusy}
-        enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
+        enabled={enabled} inputEnabled={!!session && view.canSend && !busy && !supplementBusy}
         canCancel={!!session && !settled && view.canCancel && !busy}
         onSend={(text, context) => run({
           kind: 'send', text, mode,

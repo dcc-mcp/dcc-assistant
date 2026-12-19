@@ -5,7 +5,7 @@ import test from 'node:test';
 import {setImmediate as tick} from 'node:timers/promises';
 import {act, submitRunInput} from '../.test-build/client.js';
 import {createHostClient} from '../.test-build/native-client.js';
-import {RunInputDraft, inputReceipt} from '../.test-build/run-input.js';
+import {InputNotSent, RunInputDraft, inputReceipt} from '../.test-build/run-input.js';
 import {SessionDrafts} from '../.test-build/session-drafts.js';
 
 const pending = {key:'run_1', attempt:0, input:'task', text:'partial'};
@@ -193,4 +193,20 @@ test('retry keys survive intervening submissions in another session or attempt',
   }
   assert.equal(new Set(keys).size, 3);
   assert.equal(keys[0], keys[3]);
+});
+
+test('retry keys are bounded and local gate failures do not consume a key', async () => {
+  const draft = new RunInputDraft(), keys = [];
+  await draft.submit('gated', async () => { throw new InputNotSent('Host scope changed'); });
+  await draft.submit('gated', async body => { keys.push(body.idempotency_key); return inputReceipt({...queued, outcome:'queued'}, pending.key); });
+  for (let index = 0; index < 17; index++) {
+    await draft.submit('text-' + index, async body => {
+      keys.push(body.idempotency_key);
+      throw new Error('lost response');
+    });
+  }
+  await draft.submit('text-0', async body => {
+    assert.notEqual(body.idempotency_key, keys[1]);
+    return inputReceipt({...queued, outcome:'queued'}, pending.key);
+  });
 });

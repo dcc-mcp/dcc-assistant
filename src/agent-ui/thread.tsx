@@ -469,7 +469,7 @@ export function AgentThread({
                 maxLength={maxDraftChars}
                 disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
               {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
-              {skills && !skills.disabled && <ComposerSkillMenu {...skills} />}
+              {skills && inputEnabled && !skills.disabled && <ComposerSkillMenu {...skills} />}
             </ComposerFrame>
           </ComposerPrimitive.Root>
         </ComposerPrimitive.TriggerPopoverRoot>

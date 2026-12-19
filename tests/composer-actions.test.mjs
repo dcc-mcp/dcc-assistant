@@ -41,6 +41,13 @@ test('retained context can be removed without permitting new inspection values',
   assert.match(markup, /<input[^>]+aria-label="场景节点名"[^>]+disabled/);
 });
 
+test('pending supplements keep Skill selection locked while retaining removal controls', async () => {
+  const thread = await readFile(new URL('../src/cuemesh/Thread.tsx', import.meta.url), 'utf8');
+  const agentThread = await readFile(new URL('../src/agent-ui/thread.tsx', import.meta.url), 'utf8');
+  assert.match(thread, /onSelect: disabled \? \(\) => \{\} : context\.selectSkill/);
+  assert.match(agentThread, /skills && inputEnabled && !skills\.disabled && <ComposerSkillMenu/);
+});
+
 test('open menus support Arrow, Tab, Home, End, Enter, Space and Escape', () => {
   assert.deepEqual(composerMenuKey('ArrowDown', true), {kind:'next'});
   assert.deepEqual(composerMenuKey('ArrowUp', true), {kind:'next', reverse:true});
