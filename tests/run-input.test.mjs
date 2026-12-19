@@ -6,6 +6,7 @@ import {setImmediate as tick} from 'node:timers/promises';
 import {act, submitRunInput} from '../.test-build/client.js';
 import {createHostClient} from '../.test-build/native-client.js';
 import {RunInputDraft, inputReceipt} from '../.test-build/run-input.js';
+import {SessionDrafts} from '../.test-build/session-drafts.js';
 
 const pending = {key:'run_1', attempt:0, input:'task', text:'partial'};
 const session = {id:'s', agent_id:'a', updated_at:''};
@@ -126,4 +127,70 @@ test('refusal, malformed responses, old routes and conflicts never count as acce
     assert.equal(result.accepted, false);
     assert.equal(result.unsupported, [404,405,501].includes(status));
   }
+});
+
+test('explicit Stop crosses a stalled input write but a second input cannot', async t => {
+  const started = Promise.withResolvers(), receipt = Promise.withResolvers();
+  const {client, calls, submit} = await host(t, () => { started.resolve(); return receipt.promise; });
+  const sending = submit(body);
+  await started.promise;
+  await assert.rejects(submit(body));
+  await act(client, client.getSnapshot(), {kind:'cancel'});
+  assert.deepEqual(calls, [{type:'cancel',sessionId:'s',runKey:'run_1'}]);
+  receipt.resolve({...queued,outcome:'refused',reason:'explicit_stop'});
+  assert.equal((await sending).accepted, false);
+});
+
+test('Stop during the preflight read prevents a later POST and reports not sent', async t => {
+  const check = Promise.withResolvers();
+  let reads = 0, writes = 0;
+  const {client, calls, submit} = await host(t, async () => { writes++; return queued; },
+    async () => ++reads === 2 ? check.promise : view);
+  const sending = new RunInputDraft().submit('text', submit);
+  const stop = act(client, client.getSnapshot(), {kind:'cancel'});
+  check.resolve(view);
+  await stop;
+  assert.match((await sending).message, /未发送/);
+  assert.equal(writes, 0);
+  assert.equal(calls.length, 1);
+});
+
+test('a revoked local grant is distinct from an ambiguous transport failure', async t => {
+  let latest = view;
+  const {submit} = await host(t, async () => {throw new Error('connection lost');}, async () => latest);
+  const draft = new RunInputDraft();
+  assert.match((await draft.submit('text', submit)).message, /未确认/);
+  latest = {...view,canSubmitInput:false};
+  assert.match((await draft.submit('text', submit)).message, /未发送/);
+});
+
+test('confirmation reconciles the saved session draft after disconnect and preserves newer edits', async t => {
+  const owner = {instanceId:'i',agentId:'a',sessionId:'s'}, drafts = new SessionDrafts();
+  const binding = {scope:'s/run_1/0', owner, drafts};
+  let offline = false;
+  const {submit, client} = await host(t, async () => { offline = true; return queued; },
+    async () => offline ? {...view, connected:false} : view);
+  drafts.write(owner,'text');
+  const draft = new RunInputDraft();
+  assert.equal((await draft.submit('text', submit, binding)).accepted, true);
+  assert.equal(client.getSnapshot().connected, false);
+  assert.equal(drafts.read(owner), '');
+  drafts.write(owner,'text');
+  const pending = draft.submit('text', async () => inputReceipt(queued,'run_1'), binding);
+  drafts.write(owner,'newer');
+  await pending;
+  assert.equal(drafts.read(owner), 'newer');
+});
+
+test('retry keys survive intervening submissions in another session or attempt', async () => {
+  const drafts = new SessionDrafts(), draft = new RunInputDraft(), keys = [];
+  for (const scope of ['s/0','other/0','s/1','s/0']) {
+    const owner = {instanceId:'i',agentId:'a',sessionId:scope.split('/')[0]};
+    await draft.submit('same', async body => {
+      keys.push(body.idempotency_key);
+      throw new Error('lost response');
+    }, {scope,owner,drafts});
+  }
+  assert.equal(new Set(keys).size, 3);
+  assert.equal(keys[0], keys[3]);
 });

@@ -98,6 +98,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   const context = useComposerContext(composer, sessionId);
   const {references, files, skill, choice, sending, issue} = context;
   const disabled = !(inputEnabled ?? enabled) || sending || !!pending;
+  // Only removal is available during a run. Menus, paste, drop and inspection remain locked.
+  const removalDisabled = pending && onRunInput ? sending || !!inputBusy : disabled;
   const canSubmit = enabled && !sending && !issue;
   const textOnly = !references.length && !files.length && !skill && !choice && !issue && !sending;
   const supplement = pending && textOnly && !inputBusy ? onRunInput : undefined;
@@ -122,7 +124,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
     items: skillItems ?? [], selectedIds, maxSelections: 1,
     label: '选择本轮 Skill', selectionLabel: '本轮已选 Skill', removeLabel: '移除',
     emptyLabel: skill ? '每轮限一个 Skill，请先移除已选项' : '没有匹配的可用 Skill',
-    onSelect: context.selectSkill, onRemove: context.removeSkill, disabled: disabled || !!outgoing,
+    onSelect: context.selectSkill, onRemove: context.removeSkill, disabled: removalDisabled || !!outgoing,
   } : hostSkills;
   const placeholder = outgoing ? '填写交接说明（最多 2048 字节）…' : composer
     ? ['描述任务', targets && (exchanges ? '@ 引用或交接' : '@ 引用会话'), !!skillItems?.length && '$ 选 Skill'].filter(Boolean).join('，') + '…'
@@ -149,7 +151,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
     composerActions={onRunInput ? <SupplementButton disabled={!supplement} /> : voice}
     composerContent={project || composer || issue ? <>
       {project}
-      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled} /> : composerContent}
+      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled}
+        removalDisabled={removalDisabled} /> : composerContent}
     </> : composerContent}
     onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
     onDrop={disabled ? undefined : composer ? context.onDrop : onDrop}

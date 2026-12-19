@@ -1,5 +1,8 @@
 import { validRun, type RunIdentity } from './presentation.js';
-import { maxDraftChars } from './session-drafts.js';
+import { maxDraftChars, type DraftOwner, type SessionDrafts } from './session-drafts.js';
+
+/** Only a local rejection before the host write can prove that nothing was sent. */
+export class InputNotSent extends Error {}
 
 export interface RunInputBody {
   content: string;
@@ -19,14 +22,14 @@ export interface RunInputRequest {
 export function checkedInputBody({content, idempotency_key}: RunInputBody): RunInputBody {
   if (typeof content !== 'string' || !content.trim() || content.length > maxDraftChars ||
       typeof idempotency_key !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(idempotency_key)) {
-    throw new Error('Invalid run input');
+    throw new InputNotSent('Invalid run input');
   }
   return {content, idempotency_key};
 }
 
 export function runInputRequest(sessionId: string, run: RunIdentity, body: RunInputBody): RunInputRequest {
   if (!validRun(run) || run.key === '.' || run.key === '..' || run.key.length > 256) {
-    throw new Error('Invalid run identity');
+    throw new InputNotSent('Invalid run identity');
   }
   return {
     sessionId, runKey: run.key, attempt: run.attempt,
@@ -60,25 +63,32 @@ export function inputReceipt(value: unknown, runKey: string): InputResult {
 
 export const unavailable = '当前任务暂不支持补充，可在结束后发送草稿。';
 
-/** One active attempt. Keep ambiguous writes retryable without replaying them on refresh. */
+/** Keep unresolved writes scoped to their original session and run attempt. */
 export class RunInputDraft {
   private readonly keys = new Map<string, string>();
   private writing = false;
 
-  async submit(content: string, send: (body: RunInputBody) => Promise<InputResult>): Promise<InputResult | undefined> {
+  async submit(content: string, send: (body: RunInputBody) => Promise<InputResult>,
+    binding?: {scope: string; owner: DraftOwner; drafts: SessionDrafts}): Promise<InputResult | undefined> {
     if (this.writing || !content.trim()) return;
     this.writing = true;
     try {
-      let key = this.keys.get(content);
+      const identity = JSON.stringify([binding?.scope, content]);
+      let key = this.keys.get(identity);
       if (!key) {
         // Chromium 90 predates crypto.randomUUID.
         key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
-        this.keys.set(content, key);
+        this.keys.set(identity, key);
       }
       const result = await send({content, idempotency_key:key});
-      if (result.accepted) this.keys.delete(content);
+      if (result.accepted) {
+        this.keys.delete(identity);
+        // A failed post-write read can unmount the submitting composer before this receipt.
+        if (binding && binding.drafts.read(binding.owner) === content) binding.drafts.write(binding.owner, '');
+      }
       return result;
     } catch (error) {
+      if (error instanceof InputNotSent) return {accepted:false, message:'补充未发送，请检查当前任务。已保留草稿。'};
       const status = (error as {status?: number} | null)?.status;
       const unsupported = status === 404 || status === 405 || status === 501;
       return {accepted:false, unsupported, message:unsupported ? unavailable

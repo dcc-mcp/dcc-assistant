@@ -89,9 +89,9 @@ export function Assistant({client, motionPreference}: {
   const restorable = interrupted && !owner && view.connected && view.instanceId===interrupted.instanceId &&
     view.agent?.id===interrupted.agentId && view.canCreate ? interrupted : undefined;
   const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
-  // A temporary disconnect clears the snapshot. Keep the last attempt's retry keys
-  // until another attempt actually submits, even if the composer remounts.
-  const inputDraft = useRef<{scope: string; value: RunInputDraft} | undefined>(undefined);
+  const [inputDraft] = useState(() => new RunInputDraft());
+  const [supplementBusy, setSupplementBusy] = useState(false);
+  const supplementLock = useRef(false);
   const [receipt, setReceipt] = useState<{scope: string; message: string; unsupported: boolean}>();
   const currentReceipt = receipt?.scope === errorScope ? receipt : undefined;
   const [error, setError] = useState<string | null>(null);
@@ -149,20 +149,18 @@ export function Assistant({client, motionPreference}: {
     (canSupplement ? currentReceipt?.message : unavailable);
   const hostHint = embedded && <HostHint host={embedded} action={pending ? canSupplement ? '补充' : '结束后发送' : '发送'} />;
   const supplement = async (text: string) => {
-    if (!canSupplement || lock.current || recording || !text.trim()) return false;
-    lock.current = true;
-    setBusy(true);
+    if (!owner || !canSupplement || lock.current || supplementLock.current || recording || !text.trim()) return false;
+    supplementLock.current = true;
+    setSupplementBusy(true);
     try {
-      if (inputDraft.current?.scope !== errorScope) {
-        inputDraft.current = {scope:errorScope, value:new RunInputDraft()};
-      }
-      const result = await inputDraft.current.value.submit(text, body => submitRunInput(client, view, body));
+      const result = await inputDraft.submit(text, body => submitRunInput(client, view, body),
+        {scope:errorScope, owner, drafts});
       if (!result) return false;
       setReceipt({scope:errorScope, message:result.message, unsupported:!!result.unsupported});
       return result.accepted;
     } finally {
-      lock.current = false;
-      setBusy(false);
+      supplementLock.current = false;
+      setSupplementBusy(false);
     }
   };
   const locked = !view.connected || busy || !!view.pending || recording;
@@ -252,7 +250,7 @@ export function Assistant({client, motionPreference}: {
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
         composerBehavior={embedded && composerBehavior(embedded, enabled || (canSupplement && !busy && !recording), returnToHost)}
         onRunInput={canSupplement ? supplement : undefined}
-        inputBusy={busy || recording}
+        inputBusy={busy || recording || supplementBusy}
         enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
         canCancel={!!session && !settled && view.canCancel && !busy}
         onSend={(text, context) => run({

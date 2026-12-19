@@ -1,6 +1,6 @@
 import { dictationCapability, dictationIntent, dictationResult, type DictationTransport } from './dictation.js';
 import { allowsRunInput, currentSession, offline, sameRun, scoped, sendContext, type AssistantClient, type ViewState } from './client.js';
-import { runInputRequest, type RunInputRequest } from './run-input.js';
+import { InputNotSent, runInputRequest, type RunInputRequest } from './run-input.js';
 import { composerCapabilities, type TurnContext } from './composer.js';
 import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
@@ -99,6 +99,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let snapshot = offline();
   let closed = false;
   let writing = false;
+  let inputPending = false;
+  let stopGeneration = 0;
   let recorder: {id:string; session:string; agent:string} | undefined;
   const abortRecorder = () => {
     const active = recorder;
@@ -162,7 +164,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     return reading;
   }
   function requireBinding(id: string) {
-    if (closed || id !== instanceId || !snapshot.connected || !snapshot.agent) throw new Error('Host disconnected');
+    if (closed || id !== instanceId || !snapshot.connected || !snapshot.agent) throw new InputNotSent('Host disconnected');
     return snapshot.agent;
   }
   type InputIntent = {type:'runInput'; request:RunInputRequest};
@@ -171,27 +173,29 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   async function dispatch(id: string, intent: HostIntent | InputIntent, mode?: 'coding' | 'simple') {
     const rendered = snapshot;
     const agent = requireBinding(id);
-    if (writing || recorder) throw new Error('Host operation pending');
-    writing = true;
+    if (writing || recorder || (inputPending && intent.type !== 'cancel')) throw new InputNotSent('Host operation pending');
+    const beforeStop = stopGeneration;
+    if (intent.type === 'runInput') inputPending = true;
+    else writing = true;
     clearTimeout(timer);
     try {
       // A refresh already in progress may have revoked a capability since the UI last rendered.
       if (reading) await reading;
       // Progress-only reads do not report revocations or approval fences.
-      if (intent.type === 'runInput') await refresh();
+      if (intent.type === 'runInput' && !writing) await refresh();
       if (requireBinding(id).id !== agent.id || snapshot.sessionId !== rendered.sessionId ||
           ((snapshot.pending || rendered.pending) && !sameRun(snapshot.pending, rendered.pending))) {
-        throw new Error('Host scope changed');
+        throw new InputNotSent('Host scope changed');
       }
       const session = currentSession(snapshot);
       if (intent.type === 'runInput') {
         const {request} = intent;
-        if (!bridge.postRunInput || !allowsRunInput(rendered) || !allowsRunInput(snapshot) ||
+        if (writing || stopGeneration !== beforeStop || !bridge.postRunInput || !allowsRunInput(rendered) || !allowsRunInput(snapshot) ||
             session?.id !== request.sessionId || !sameRun(snapshot.pending, {key:request.runKey, attempt:request.attempt})) {
-          throw new Error('Host run input unavailable');
+          throw new InputNotSent('Host run input unavailable');
         }
         try { return await bridge.postRunInput(request); }
-        finally { await refresh(); }
+        finally { if (!writing) await refresh(); }
       }
       const allowed = intent.type === 'cancel'
         ? snapshot.canCancel && session?.id === intent.sessionId && snapshot.pending?.key === intent.runKey
@@ -201,6 +205,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
             ? snapshot.sessions.some(s => s.id === intent.sessionId && s.agent_id === agent.id)
             : rendered.canSend && snapshot.canSend && session?.id === intent.sessionId && !!intent.text.trim() && intent.text.length <= 32768);
       if (!allowed) throw new Error('Host operation unavailable');
+      if (intent.type === 'cancel') stopGeneration++;
       let outgoing = intent;
       if (intent.type === 'send') {
         const context = sendContext(intent.text, intent.context, snapshot, rendered, mode);
@@ -209,7 +214,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       try { await bridge.dispatch(outgoing); }
       finally { await refresh(); }
     } finally {
-      writing = false;
+      if (intent.type === 'runInput') inputPending = false;
+      else writing = false;
       schedule();
     }
   }

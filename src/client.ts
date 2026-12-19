@@ -8,7 +8,7 @@ import type { AgentPendingTurn } from './agent-ui/thread.js';
 import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js';
 import { checkedInspection, checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
 import { checkedWorkspace, type WorkspaceCapability } from './workspace.js';
-import { checkedInputBody, inputReceipt, type RunInputBody } from './run-input.js';
+import { checkedInputBody, inputReceipt, InputNotSent, type RunInputBody } from './run-input.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent {
@@ -112,7 +112,7 @@ export type Intent =
 function checkedView(client: AssistantClient | undefined, rendered: ViewState) {
   const latest = client && scoped(client, client.getSnapshot());
   if (!client || !latest?.connected || !latest.agent || !rendered.connected || rendered.instanceId !== latest.instanceId || rendered.agent?.id !== latest.agent.id || rendered.sessionId !== latest.sessionId ||
-      hostPolicy(rendered.host?.id)?.id !== hostPolicy(latest.host?.id)?.id) throw new Error('会话连接已更改，请重试。');
+      hostPolicy(rendered.host?.id)?.id !== hostPolicy(latest.host?.id)?.id) throw new InputNotSent('会话连接已更改，请重试。');
   return {client, latest, agent:latest.agent};
 }
 
@@ -125,7 +125,7 @@ export async function submitRunInput(binding: AssistantClient | undefined, rende
   const {client, latest} = checkedView(binding, rendered);
   const run = latest.pending;
   if (!client.submitRunInput || !run || !allowsRunInput(rendered) || !allowsRunInput(latest) ||
-      !sameRun(rendered.pending, run)) throw new Error('Run input unavailable');
+      !sameRun(rendered.pending, run)) throw new InputNotSent('Run input unavailable');
   const receipt = await client.submitRunInput(latest.instanceId, latest.sessionId!,
     {key:run.key, attempt:run.attempt}, checkedInputBody(body));
   return inputReceipt(receipt, run.key);
