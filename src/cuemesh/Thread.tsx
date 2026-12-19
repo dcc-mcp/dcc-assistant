@@ -53,7 +53,14 @@ function ComposerDraft({ draft, onApplied }: { draft: ChatDraft; onApplied: (dra
   return null;
 }
 
-export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory,
+function SupplementButton({disabled}: {disabled: boolean}) {
+  const empty = useAuiState(s => !s.composer.text.trim());
+  return <button type="submit" className="av-agent-send" aria-label="补充要求" title="补充要求" disabled={disabled || empty}>
+    <span className="cm-handoff-send">补充</span>
+  </button>;
+}
+
+export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory, onRunInput, inputBusy,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
   emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior,
   composerContent, onPaste, onDrop, sendContent }:
@@ -69,6 +76,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   enabled: boolean;
   inputEnabled?: boolean;
   canCancel: boolean;
+  onRunInput?: AgentThreadProps['onRunInput'];
+  inputBusy?: boolean;
   onSend: (content: string, context?: TurnContext) => Promise<void>;
   onCancel: () => Promise<void>;
   controls: ReactNode;
@@ -89,7 +98,11 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   const context = useComposerContext(composer, sessionId);
   const {references, files, skill, choice, sending, issue} = context;
   const disabled = !(inputEnabled ?? enabled) || sending || !!pending;
+  // Only removal is available during a run. Menus, paste, drop and inspection remain locked.
+  const removalDisabled = pending && onRunInput ? sending || !!inputBusy : disabled;
   const canSubmit = enabled && !sending && !issue;
+  const textOnly = !references.length && !files.length && !skill && !choice && !issue && !sending;
+  const supplement = pending && textOnly && !inputBusy ? onRunInput : undefined;
   const outgoing = choice?.kind === 'target' ? choice : undefined;
   const exchanges = composer && hasExchanges(composer);
   // Stable adapter items keep the keyboard highlight while unrelated controls change.
@@ -111,7 +124,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
     items: skillItems ?? [], selectedIds, maxSelections: 1,
     label: '选择本轮 Skill', selectionLabel: '本轮已选 Skill', removeLabel: '移除',
     emptyLabel: skill ? '每轮限一个 Skill，请先移除已选项' : '没有匹配的可用 Skill',
-    onSelect: context.selectSkill, onRemove: context.removeSkill, disabled: disabled || !!outgoing,
+    onSelect: disabled ? () => {} : context.selectSkill, onRemove: context.removeSkill,
+    disabled: removalDisabled || !!outgoing,
   } : hostSkills;
   const placeholder = outgoing ? '填写交接说明（最多 2048 字节）…' : composer
     ? ['描述任务', targets && (exchanges ? '@ 引用或交接' : '@ 引用会话'), !!skillItems?.length && '$ 选 Skill'].filter(Boolean).join('，') + '…'
@@ -129,21 +143,22 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   return <AgentThread mode={mode} activityDisplay={activityDisplay} composerBehavior={composerBehavior} messages={display} pending={pending}
     sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}
     enabled={canSubmit} inputEnabled={!disabled} onSend={composer ? text => context.send(text, onSend) : onSend}
-    onCancel={canCancel ? onCancel : undefined}
+    onCancel={canCancel ? onCancel : undefined} onRunInput={supplement}
     controls={!draft && !controls && !composer && !memory ? null : <>
       {memory && <RememberDraft {...memory} />}
       {draft && <ComposerDraft draft={draft} onApplied={onDraftApplied} />}
       {composer && <ComposerAddMenu source={composer} draft={context} disabled={disabled} />}{controls}
     </>}
-    composerActions={voice}
+    composerActions={onRunInput ? <SupplementButton disabled={!supplement} /> : voice}
     composerContent={project || composer || issue ? <>
       {project}
-      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled} /> : composerContent}
+      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled}
+        removalDisabled={removalDisabled} /> : composerContent}
     </> : composerContent}
     onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
     onDrop={disabled ? undefined : composer ? context.onDrop : onDrop}
-    targets={targets} skills={skills} labels={{ ...labels, placeholder,
-      briefPlaceholder: outgoing ? '交接说明…' : '描述任务…',
+    targets={targets} skills={skills} labels={{ ...labels, placeholder: onRunInput ? '补充要求（仅文字）…' : placeholder,
+      briefPlaceholder: onRunInput ? '补充要求…' : outgoing ? '交接说明…' : '描述任务…',
       send: outgoing ? '投递交接给 ' + choiceLabel(outgoing) : labels.send,
       waiting: hasAlert ? '' : personaLabels[state], latest: '回到最新消息' }}
     sendContent={outgoing ? <span className="cm-handoff-send">投递</span> : sendContent}

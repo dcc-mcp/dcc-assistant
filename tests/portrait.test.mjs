@@ -34,6 +34,19 @@ function render(patch = {}, capabilities = {}, motionPreference) {
 }
 const isPet = state => state === 'mcp' || state === 'cua';
 
+test('embedded run inputs require an explicit grant and leave Stop independent', () => {
+  const active = {host:{id:'maya'}, pending, canSend:false, canSubmitInput:true};
+  const binding = {submitRunInput:async () => assert.fail('render must not send')};
+  const markup = render(active, binding);
+  assert.match(markup, /aria-label="补充要求"/);
+  assert.match(markup, /aria-label="停止"/);
+  assert.doesNotMatch(markup, /aria-label="发送消息"/);
+  assert.match(render(active), /暂不支持补充/);
+  for (const patch of [{canSubmitInput:false}, {outcome:'failed'}, {notice:{kind:'approval',text:'confirm'}}]) {
+    assert.doesNotMatch(render({...active,...patch}, binding), /aria-label="补充要求"/);
+  }
+});
+
 test('the SDK mount path projects all 62 profiles through actual Assistant SSR', async () => {
   const identities = new Set();
   const id = '00000000-0000-4000-8000-000000000006';

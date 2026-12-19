@@ -6,7 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {
   clipboardFiles, composerMenuKey, shouldCapturePaste,
 } from '../.test-build/composer.js';
-import {ComposerPicker} from '../.test-build/cuemesh/Composer.js';
+import {ComposerPicker, ComposerSelections} from '../.test-build/cuemesh/Composer.js';
 import {composerSource} from '../.test-build/composer.js';
 
 const caps = {attachmentBytes: 8192, imageBytes: 8192, skills: [{id:'scene', label:'场景'}]};
@@ -25,6 +25,27 @@ test('trigger keys open the matching menu only outside IME composition', () => {
   assert.deepEqual(composerMenuKey('+', false, true), {kind:'none'});
   assert.deepEqual(composerMenuKey('Process', false), {kind:'none'});
   assert.deepEqual(composerMenuKey('Enter', false), {kind:'none'});
+});
+
+test('retained context can be removed without permitting new inspection values', () => {
+  const markup = renderToStaticMarkup(createElement(ComposerSelections, {
+    source, disabled:true, removalDisabled:false,
+    draft:{...draft, files:[new File(['test'],'note.txt')], references:['old'], expired:true,
+      inspectionKind:'structure', inspection:{}},
+  }));
+  for (const label of ['移除交接','移除 note.txt','移除引用 old']) {
+    const button = markup.match(new RegExp('<button[^>]+aria-label="' + label + '"[^>]*>'))?.[0];
+    assert.ok(button);
+    assert.doesNotMatch(button, /disabled/);
+  }
+  assert.match(markup, /<input[^>]+aria-label="场景节点名"[^>]+disabled/);
+});
+
+test('pending supplements keep Skill selection locked while retaining removal controls', async () => {
+  const thread = await readFile(new URL('../src/cuemesh/Thread.tsx', import.meta.url), 'utf8');
+  const agentThread = await readFile(new URL('../src/agent-ui/thread.tsx', import.meta.url), 'utf8');
+  assert.match(thread, /onSelect: disabled \? \(\) => \{\} : context\.selectSkill/);
+  assert.match(agentThread, /skills && inputEnabled && !skills\.disabled && <ComposerSkillMenu/);
 });
 
 test('open menus support Arrow, Tab, Home, End, Enter, Space and Escape', () => {

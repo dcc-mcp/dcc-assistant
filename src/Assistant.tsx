@@ -6,7 +6,8 @@ import { CodeXml, Moon, Sun, SquarePen } from 'lucide-react';
 import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
-import { act, canManageWorkspace, currentComposer, currentSession, offline, scoped, type AssistantClient, type Intent } from './client.js';
+import { act, allowsRunInput, canManageWorkspace, currentComposer, currentSession, offline, scoped, submitRunInput, type AssistantClient, type Intent } from './client.js';
+import { RunInputDraft, unavailable } from './run-input.js';
 
 import { useConversationMode } from './conversation-mode.js';
 import { ReadingOptions } from './ReadingOptions.js';
@@ -88,6 +89,11 @@ export function Assistant({client, motionPreference}: {
   const restorable = interrupted && !owner && view.connected && view.instanceId===interrupted.instanceId &&
     view.agent?.id===interrupted.agentId && view.canCreate ? interrupted : undefined;
   const errorScope = JSON.stringify([scope, pending?.key, pending?.attempt]);
+  const [inputDraft] = useState(() => new RunInputDraft());
+  const [supplementBusy, setSupplementBusy] = useState(false);
+  const supplementLock = useRef(false);
+  const [receipt, setReceipt] = useState<{scope: string; message: string; unsupported: boolean}>();
+  const currentReceipt = receipt?.scope === errorScope ? receipt : undefined;
   const [error, setError] = useState<string | null>(null);
   const [recovered, setRecovered] = useState<{sessionId:string;prompt:string}>();
   // Recovery intent survives a failed snapshot read after create. It is cleared only
@@ -137,8 +143,27 @@ export function Assistant({client, motionPreference}: {
   };
   const [speakingIn, setSpeakingIn] = useState<string>();
   const recording = speakingIn === scope;
-  const enabled = !!session && view.canSend && !busy && !pending && !recording;
-  const locked = !view.connected || busy || !!view.pending || recording;
+  const enabled = !!session && view.canSend && !busy && !pending && !recording && !supplementBusy;
+  const canSupplement = !!embedded && !!client?.submitRunInput && allowsRunInput(view) && !currentReceipt?.unsupported;
+  const inputNotice = embedded && pending && !settled && !notice &&
+    (canSupplement ? currentReceipt?.message : unavailable);
+  const hostHint = embedded && <HostHint host={embedded} action={pending ? canSupplement ? '补充' : '结束后发送' : '发送'} />;
+  const supplement = async (text: string) => {
+    if (!owner || !canSupplement || lock.current || supplementLock.current || recording || !text.trim()) return false;
+    supplementLock.current = true;
+    setSupplementBusy(true);
+    try {
+      const result = await inputDraft.submit(text, body => submitRunInput(client, view, body),
+        {scope:errorScope, owner, drafts});
+      if (!result) return false;
+      setReceipt({scope:errorScope, message:result.message, unsupported:!!result.unsupported});
+      return result.accepted;
+    } finally {
+      supplementLock.current = false;
+      setSupplementBusy(false);
+    }
+  };
+  const locked = !view.connected || busy || supplementBusy || !!view.pending || recording;
   const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   const workspace = view.workspace?.supported ? view.workspace : undefined;
@@ -152,7 +177,7 @@ export function Assistant({client, motionPreference}: {
   const voice = session && view.dictation && client?.dictation
     ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
         preferredLocale={preferences?.dictationLocale}
-        disabled={!!pending || busy || !view.canSend || panel !== 'conversation'}
+        disabled={!!pending || busy || supplementBusy || !view.canSend || panel !== 'conversation'}
         onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
   const fields = embedded && session ? <HostFields key={'context-' + scope} host={view.host} /> : null;
@@ -184,14 +209,15 @@ export function Assistant({client, motionPreference}: {
             onClick={()=>chooseMode(mode==='coding'?'simple':'coding')}><CodeXml size={17} aria-hidden /></button>}
           <ReadingOptions mode={mode} chooseMode={chooseMode} disabled={busy || recording} scale={surface ? scale : undefined} chooseScale={chooseScale}>
             {depth !== 'normal' && visible.conversation && fields}
-            {embedded && (slim || depth !== 'normal') && <HostHint host={embedded} />}
+            {(slim || depth !== 'normal') && hostHint}
           </ReadingOptions>
           {!embedded && <ThemeButton />}
           {embedded && returnToHost && <HostReturn host={embedded} onReturn={returnToHost} />}
         </div>
       </>;
     }}
-    notices={(notice || visibleError || restorable) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
+    notices={(notice || visibleError || restorable || inputNotice) && <div className="cm-notice-region" key={JSON.stringify([scope, notice?.kind, notice?.text])} tabIndex={0} aria-label="宿主消息">
+      {inputNotice && <div className="av-run-status" role="status">{inputNotice}</div>}
       {(restorable || pendingRecovery) && <div className="cm-reconnected" role="status">
         <span>已重新连接。旧任务未重发，请重新选择工作区和附件。</span>
         <button type="button" disabled={locked || !!pendingRecovery} onClick={()=>{
@@ -222,8 +248,11 @@ export function Assistant({client, motionPreference}: {
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}
-        composerBehavior={embedded && composerBehavior(embedded, enabled, returnToHost)}
-        enabled={enabled} inputEnabled={!!session && view.canSend && !busy}
+        composerBehavior={embedded && composerBehavior(embedded,
+          enabled || (canSupplement && !busy && !supplementBusy && !recording), returnToHost)}
+        onRunInput={canSupplement ? supplement : undefined}
+        inputBusy={busy || recording || supplementBusy}
+        enabled={enabled} inputEnabled={!!session && view.canSend && !busy && !supplementBusy}
         canCancel={!!session && !settled && view.canCancel && !busy}
         onSend={(text, context) => run({
           kind: 'send', text, mode,
@@ -232,7 +261,7 @@ export function Assistant({client, motionPreference}: {
                 workspaceId: workspace.selected.id}
             : context,
         })}
-        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={embedded ? <HostHint host={embedded} /> : null}
+        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={hostHint}
         emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} />
     </section>}
   </AgentWorkspace>;

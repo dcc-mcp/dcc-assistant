@@ -188,7 +188,7 @@ export function HandoffResult({receipt, delivery}: {receipt?: HandoffReceipt; de
   </details>;
 }
 
-export function ComposerSelections({source, draft, disabled}: ComposerProps) {
+export function ComposerSelections({source, draft, disabled, removalDisabled = disabled}: ComposerProps & {removalDisabled?: boolean}) {
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     const message = alert.current;
@@ -205,20 +205,20 @@ export function ComposerSelections({source, draft, disabled}: ComposerProps) {
           <span title={choice && (choice.kind === 'target' ? choice.item.instanceId : choice.item.source.instanceId)}>
             {choice ? (choice.kind === 'target' ? '发给 ' : '引用交接摘要 · ') + choiceLabel(choice) : '交接已失效'}
           </span>
-          <button type="button" aria-label="移除交接" disabled={disabled} onClick={draft.removeHandoff}><X size={13} /></button>
+          <button type="button" aria-label="移除交接" disabled={removalDisabled} onClick={draft.removeHandoff}><X size={13} /></button>
         </span>}
         {draft.files.map((file, index) =>
           <span className="av-agent-mention-chip cm-composer-chip" key={index}>
             {isReferenceImage(file) && <Thumbnail file={file} />}
             <span title={file.name}>{file.name}</span>
             <small>{fileSizeLabel(file.size)}</small>
-            <button type="button" aria-label={`移除 ${file.name}`} disabled={disabled} onClick={() => draft.removeFile(index)}><X size={13} /></button>
+            <button type="button" aria-label={`移除 ${file.name}`} disabled={removalDisabled} onClick={() => draft.removeFile(index)}><X size={13} /></button>
           </span>)}
         {draft.references.map(id => {
           const label = source?.references.find(item => item.id === id)?.title || id;
           return <span className="av-agent-mention-chip cm-composer-chip" key={id}>
             <span title={label}>@ {label}</span>
-            <button type="button" aria-label={`移除引用 ${label}`} disabled={disabled} onClick={() => draft.removeReference(id)}><X size={13} /></button>
+            <button type="button" aria-label={`移除引用 ${label}`} disabled={removalDisabled} onClick={() => draft.removeReference(id)}><X size={13} /></button>
           </span>;
         })}
       </div>}

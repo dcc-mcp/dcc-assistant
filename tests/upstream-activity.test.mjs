@@ -133,6 +133,15 @@ test("draft recovery is retried from state, not a single post-create snapshot re
   assert.doesNotMatch(assistant, /if \(recover && client && intent\.kind==='create'\)/u);
 });
 
+test("supplement writes lock ordinary actions without locking explicit cancel", async () => {
+  const assistant = await readFile(new URL("../src/Assistant.tsx", import.meta.url), "utf8");
+  assert.match(assistant, /const enabled = .*supplementBusy/u);
+  assert.match(assistant, /const locked = .*supplementBusy/u);
+  assert.match(assistant, /disabled=\{!!pending \|\| busy \|\| supplementBusy/u);
+  assert.match(assistant, /inputEnabled=\{!!session && view\.canSend && !busy && !supplementBusy\}/u);
+  assert.match(assistant, /canCancel=\{!!session && !settled && view\.canCancel && !busy\}/u);
+});
+
 test("host notices are height-bounded and scrollable so the composer stays reachable", async () => {
   const css = await readFile(new URL("../src/cuemesh/workbench.css", import.meta.url), "utf8");
   const region = css.match(/\.cm-notice-region\s*\{([^}]*)\}/u);
