@@ -141,18 +141,32 @@ test('explicit Stop crosses a stalled input write but a second input cannot', as
   assert.equal((await sending).accepted, false);
 });
 
-test('Stop during the preflight read prevents a later POST and reports not sent', async t => {
-  const check = Promise.withResolvers();
-  let reads = 0, writes = 0;
-  const {client, calls, submit} = await host(t, async () => { writes++; return queued; },
-    async () => ++reads === 2 ? check.promise : view);
-  const sending = new RunInputDraft().submit('text', submit);
-  const stop = act(client, client.getSnapshot(), {kind:'cancel'});
-  check.resolve(view);
-  await stop;
-  assert.match((await sending).message, /未发送/);
-  assert.equal(writes, 0);
-  assert.equal(calls.length, 1);
+test('Stop completes before a stalled preflight and ignores late success or failure', {timeout:3000}, async t => {
+  for (const fail of [false,true]) {
+    const started = Promise.withResolvers(), check = Promise.withResolvers();
+    const ended = {...view, pending:undefined, canCancel:false, canSend:true};
+    let reads = 0, writes = 0;
+    const {client, calls, submit} = await host(t, async () => { writes++; return queued; }, async () => {
+      if (++reads === 1) return view;
+      if (reads > 2) return ended;
+      started.resolve();
+      return check.promise;
+    });
+    const sending = new RunInputDraft().submit('text', submit);
+    await started.promise;
+    await assert.rejects(client.cancel('i', 's', 'other'));
+    await act(client, client.getSnapshot(), {kind:'cancel'});
+    assert.match((await sending).message, /未发送/);
+    assert.deepEqual(calls, [{type:'cancel',sessionId:'s',runKey:'run_1'}]);
+    if (fail) check.reject(new Error('late failure'));
+    else check.resolve(view);
+    await tick();
+    assert.equal(client.getSnapshot().canSend, true);
+    assert.equal(client.getSnapshot().pending, undefined);
+    assert.equal(writes, 0);
+    await act(client, client.getSnapshot(), {kind:'send',text:'new request'});
+    assert.deepEqual(calls[1], {type:'send',sessionId:'s',text:'new request'});
+  }
 });
 
 test('a revoked local grant is distinct from an ambiguous transport failure', async t => {

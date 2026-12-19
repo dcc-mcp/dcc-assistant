@@ -100,6 +100,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let closed = false;
   let writing = false;
   let inputPending = false;
+  let interruptPreflight: (() => void) | undefined;
   let stopGeneration = 0;
   let recorder: {id:string; session:string; agent:string} | undefined;
   const abortRecorder = () => {
@@ -126,19 +127,28 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     clearTimeout(timer);
     if (closed || writing || !listeners.size) return;
     const delay = replies.delay(snapshot, !!bridge.readProgress);
-    timer = setTimeout(() => void refresh(true), delay);
+    timer = setTimeout(() => void refresh('progress'), delay);
   };
-  function refresh(incremental = false): Promise<void> {
+  function refresh(mode: 'snapshot' | 'progress' | 'preflight' = 'snapshot'): Promise<void> {
     if (closed) return Promise.resolve();
     if (reading) return reading;
     clearTimeout(timer);
-    reading = Promise.resolve().then(async () => {
-      if (closed) return;
+    // The bridge may never settle. Retire only a supplement's own preflight,
+    // leaving normal polling and its capability rechecks serialized.
+    let retired = false;
+    const interrupted = mode === 'preflight' && new Promise<void>(resolve => {
+      interruptPreflight = () => {
+        retired = true;
+        reading = undefined;
+        interruptPreflight = undefined;
+        resolve();
+      };
+    });
+    const load = Promise.resolve().then(async () => {
+      if (closed || retired) return;
       try {
-        // One bridge read at a time, including cancellation and handoff.
-        // Only the timer can use the light path. Every action still settles
-        // against a fresh, authoritative snapshot.
-        if (incremental && bridge.readProgress && replies.canRead(snapshot)) {
+        // Only the timer can use the light path. Actions need a full snapshot.
+        if (mode === 'progress' && bridge.readProgress && replies.canRead(snapshot)) {
           const {sessionId, pending} = snapshot;
           const frame = await (progressAttempts
             ? bridge.readProgress(sessionId!, pending!.key, pending!.attempt)
@@ -151,16 +161,23 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
           }
         }
         const value = await bridge.read();
-        if (!closed) {
+        if (!closed && !retired) {
           const next = nativeView(client, surface, options.appearance, value);
           replies.observe(snapshot, next);
           publish(next);
         }
       } catch {
+        if (retired) return;
         replies.reset();
         publish(offline());
       }
-    }).finally(() => { reading = undefined; schedule(); });
+    });
+    reading = (interrupted ? Promise.race([load, interrupted]) : load).finally(() => {
+      if (retired) return;
+      reading = undefined;
+      interruptPreflight = undefined;
+      schedule();
+    });
     return reading;
   }
   function requireBinding(id: string) {
@@ -180,9 +197,9 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     clearTimeout(timer);
     try {
       // A refresh already in progress may have revoked a capability since the UI last rendered.
-      if (reading) await reading;
+      if (reading && !(intent.type === 'cancel' && interruptPreflight)) await reading;
       // Progress-only reads do not report revocations or approval fences.
-      if (intent.type === 'runInput' && !writing) await refresh();
+      if (intent.type === 'runInput' && !writing) await refresh('preflight');
       if (requireBinding(id).id !== agent.id || snapshot.sessionId !== rendered.sessionId ||
           ((snapshot.pending || rendered.pending) && !sameRun(snapshot.pending, rendered.pending))) {
         throw new InputNotSent('Host scope changed');
@@ -205,7 +222,10 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
             ? snapshot.sessions.some(s => s.id === intent.sessionId && s.agent_id === agent.id)
             : rendered.canSend && snapshot.canSend && session?.id === intent.sessionId && !!intent.text.trim() && intent.text.length <= 32768);
       if (!allowed) throw new Error('Host operation unavailable');
-      if (intent.type === 'cancel') stopGeneration++;
+      if (intent.type === 'cancel') {
+        stopGeneration++;
+        interruptPreflight?.();
+      }
       let outgoing = intent;
       if (intent.type === 'send') {
         const context = sendContext(intent.text, intent.context, snapshot, rendered, mode);
@@ -328,6 +348,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     client,
     dispose() {
       closed = true;
+      interruptPreflight?.();
       abortRecorder();
       clearTimeout(timer);
       listeners.clear();
