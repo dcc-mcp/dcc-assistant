@@ -1,4 +1,6 @@
-# DCC Assistant (Shared DCC Buddy Chat UI)
+# DCC Buddy
+
+> **Shared Chat UI (`@dcc-mcp/dcc-assistant`)** — disambiguated from [DCC Buddy Desktop (`dcc-mcp-desktop`)](https://github.com/dcc-mcp/dcc-mcp-desktop) and [Companion Daemon (`agent-buddy`)](https://github.com/dcc-mcp/agent-buddy).
 
 [Website](https://dcc-mcp.github.io/) · [llms.txt](https://dcc-mcp.github.io/llms.txt) · [DCC Buddy Desktop (`dcc-mcp-desktop`)](https://github.com/dcc-mcp/dcc-mcp-desktop) · [Companion Daemon (`agent-buddy`)](https://github.com/dcc-mcp/agent-buddy) · [Host SDK (`dcc-assistant-host`)](https://github.com/dcc-mcp/dcc-assistant-host)
 
