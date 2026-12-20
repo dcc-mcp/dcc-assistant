@@ -1,6 +1,8 @@
-# DCC Buddy
+# DCC Assistant (Shared DCC Buddy Chat UI)
 
-DCC Buddy provides a shared conversation surface for Desktop and embedded DCC panels. This is a staged extraction of the **production CueMesh chat UI**, not a launcher, model, runtime, or replacement for all Desktop screens. See [migration scope and provenance](MIGRATION.md).
+[Website](https://dcc-mcp.github.io/) · [llms.txt](https://dcc-mcp.github.io/llms.txt) · [DCC Buddy Desktop (`dcc-mcp-desktop`)](https://github.com/dcc-mcp/dcc-mcp-desktop) · [Companion Daemon (`agent-buddy`)](https://github.com/dcc-mcp/agent-buddy) · [Host SDK (`dcc-assistant-host`)](https://github.com/dcc-mcp/dcc-assistant-host)
+
+**DCC Assistant** provides the shared DCC Buddy conversation surface for Desktop and embedded DCC panels (`dcc-assistant-web-<version>.zip`). This is a staged extraction of the **production CueMesh chat UI**, not a launcher, model, runtime, or replacement for all Desktop screens. See [migration scope and provenance](MIGRATION.md).
 
 The static entry deliberately starts **disconnected**. No agent, session, assistant response, endpoint, or active DCC instance is invented. A normal browser can display the workspace and narrow-panel navigation; sending requires an explicitly bound host client.
 
