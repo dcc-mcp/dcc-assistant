@@ -150,20 +150,20 @@ export function ImageReference({href, children}: {href?: string; children?: Reac
       }
     }
   }, [pictures, activeIndex, selection]);
-  if (!image) return <span>{children}</span>;
-  const select = (next: number | null) => setSelection(next === null ? null : {
+  const select = (next: number | null) => setSelection(next === null || !pictures[next] ? null : {
     id: pictures[next].id, src: pictures[next].src, index: next,
   });
   return <>
-    <button type="button" className="dc-image-reference" aria-haspopup="dialog"
+    {image && <button type="button" className="dc-image-reference" aria-haspopup="dialog"
       title={image.alt} onClick={() => select(index)}>
       <ImageIcon size={14} aria-hidden />{children || image.alt}
-    </button>
+    </button>}
     {activeIndex >= 0 && <>
       {Guard && <Guard />}
       <Suspense fallback={<span role="status">正在打开预览…</span>}>
         <Preview pictures={pictures} index={activeIndex} select={select} />
       </Suspense>
     </>}
+    {!image && activeIndex < 0 && <span>{children}</span>}
   </>;
 }

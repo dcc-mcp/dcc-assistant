@@ -27,6 +27,8 @@ export function findPictureIndex(pictures: readonly Picture[], selection: Pictur
   if (selection.id) {
     const byId = pictures.findIndex(picture => picture.id === selection.id);
     if (byId >= 0) return byId;
+    // A conflicting ID at the same source is a different artifact, not this selection.
+    if (pictures.some(picture => picture.src === selection.src && picture.id && picture.id !== selection.id)) return -1;
   }
   if (pictures[selection.index]?.src === selection.src) return selection.index;
   return pictures.findIndex(picture => picture.src === selection.src);

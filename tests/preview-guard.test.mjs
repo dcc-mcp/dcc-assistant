@@ -39,6 +39,11 @@ test('stable host artifact IDs survive reorder, URL refresh, and removal', () =>
   assert.equal(findPictureIndex([b, { ...refreshed, id: undefined }], synced), 1);
   // An ID-bearing reference survives when the host drops its ID but keeps the source.
   assert.equal(findPictureIndex([{ src: 'x', alt: 'A' }], { id: 'A', src: 'x', index: 0 }), 0);
+  assert.equal(findPictureIndex([{ ...refreshed, id: undefined }, b], synced), 0);
+  // A conflicting ID with the same source is a different artifact and must not hijack the modal.
+  assert.equal(findPictureIndex([{ id: 'B', src: 'x', alt: 'B' }], { id: 'A', src: 'x', index: 0 }), -1);
+  // Distinct keys for an ID and an index fallback never collide.
+  assert.notEqual(pictureIdentity({ id: '1', src: 'x', alt: 'A' }, 0), pictureIdentity({ src: 'x', alt: 'B' }, 1));
   assert.equal(nextPicture(0, 2, 1), 1);
   const mapped = publishedPictures([{ id: 'artifact-1', name: 'A', mimeType: 'image/png', data }]);
   assert.equal(mapped[0].id, 'artifact-1');
