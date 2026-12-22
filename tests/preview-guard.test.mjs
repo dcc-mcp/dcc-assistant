@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
-import { Gallery, ImageReference, PreviewGuard, ReplyPictures } from '../.test-build/conversation/Gallery.js';
-import { findPictureIndex, pictureIdentity, publishedPictures, nextPicture } from '../.test-build/conversation/images.js';
+import { Gallery, ImageReference, PreviewGuard, ReplyPictures, referenceRatio } from '../.test-build/conversation/Gallery.js';
+import { findPictureIndex, pictureIdentity, publishedImages, publishedPictures, nextPicture } from '../.test-build/conversation/images.js';
+import { mediaEqual } from '../.test-build/conversation/Transcript.js';
 
 const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const picture = { alt: 'Pass A', src: 'data:image/png;base64,' + data };
@@ -30,11 +31,31 @@ test('stable host artifact IDs survive reorder, URL refresh, and removal', () =>
   assert.equal(findPictureIndex([a, b], original), 0);
   const refreshed = { ...a, src: '/signed/a?v=2' };
   assert.equal(findPictureIndex([b, refreshed], { ...original, index: 0 }), 1);
-  assert.equal(pictureIdentity(refreshed, 1), 'artifact-a');
+  assert.equal(pictureIdentity(refreshed, 1), 'id:artifact-a');
+  assert.equal(pictureIdentity({ src: 'x', alt: 'A' }, 1), 'index:1');
   assert.equal(findPictureIndex([b], original), -1, 'Removal closes the active modal');
+  // A URL refresh followed by an ID-less update still resolves through the synced source.
+  const synced = { id: refreshed.id, src: refreshed.src, index: 1 };
+  assert.equal(findPictureIndex([b, { ...refreshed, id: undefined }], synced), 1);
+  // An ID-bearing reference survives when the host drops its ID but keeps the source.
+  assert.equal(findPictureIndex([{ src: 'x', alt: 'A' }], { id: 'A', src: 'x', index: 0 }), 0);
   assert.equal(nextPicture(0, 2, 1), 1);
   const mapped = publishedPictures([{ id: 'artifact-1', name: 'A', mimeType: 'image/png', data }]);
   assert.equal(mapped[0].id, 'artifact-1');
+  // Overlong IDs are dropped rather than truncated into a colliding identity.
+  const long = 'a'.repeat(128) + '-second';
+  const safe = publishedImages([
+    { id: long + '1', name: 'A', mimeType: 'image/png', data },
+    { id: long + '2', name: 'B', mimeType: 'image/png', data },
+  ]);
+  assert.equal(safe[0].id, undefined);
+  assert.equal(safe[1].id, undefined);
+  assert.equal(publishedImages([{ id: 'a'.repeat(128), name: 'A', mimeType: 'image/png', data }])[0].id, 'a'.repeat(128));
+  // Memo comparator must notice an ID-only replacement.
+  const base = { viewed: false, images: [{ id: 'one', name: 'A', mimeType: 'image/png', data }] };
+  assert.equal(mediaEqual(base, { ...base, images: [{ ...base.images[0], id: 'two' }] }), false);
+  assert.equal(mediaEqual(base, { ...base }), true);
+  assert.equal(typeof referenceRatio(3, 1), 'number');
 });
 
 test('standalone panel keeps image-only runtime, modal Escape/focus restore, and no new runtime dependency', async () => {

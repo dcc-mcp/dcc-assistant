@@ -1,6 +1,6 @@
-import { createContext, lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ComponentType, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ComponentType, type ReactNode } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
-import { findPictureIndex, galleryColumns, imageShape, type Picture } from './images.js';
+import { findPictureIndex, galleryColumns, imageShape, pictureIdentity, type Picture, type PictureSelection } from './images.js';
 
 const Preview = lazy(() => import('./Preview.js'));
 
@@ -11,14 +11,27 @@ function Thumbnail({ picture, open, viewed }: { picture: Picture; open: () => vo
   const [ratio, setRatio] = useState(1);
   const [shape, setShape] = useState<ReturnType<typeof imageShape>>('unknown');
   const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [size, setSize] = useState('');
+  // Source-dependent state must reset when a refreshed URL replaces a failed one.
+  useEffect(() => {
+    if (failed && failedSrc !== picture.src) {
+      setFailed(false);
+      setFailedSrc(null);
+      setSize('');
+      setShape('unknown');
+    }
+  }, [failed, failedSrc, picture.src]);
   return <button type="button" className="dc-thumb" data-shape={shape}
     style={viewed ? {'--dc-image-ratio': ratio} as CSSProperties : undefined}
     title={picture.alt + (size ? ' · ' + size : '')} aria-haspopup={failed ? undefined : 'dialog'}
     aria-label={(failed ? '重试加载 ' : '预览 ') + picture.alt}
-    onClick={() => failed ? setFailed(false) : open()}>
+    onClick={() => failed ? (setFailed(false), setFailedSrc(null)) : open()}>
     {failed ? <span role="status">加载失败 · 重试</span> : <img src={picture.src} alt={picture.alt}
-      loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)}
+      loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => {
+        setFailed(true);
+        setFailedSrc(picture.src);
+      }}
       onLoad={({ currentTarget: img }) => {
         if (viewed) setRatio(referenceRatio(img.naturalWidth, img.naturalHeight));
         setShape(imageShape(img.naturalWidth, img.naturalHeight));
@@ -36,11 +49,18 @@ export function Gallery({ pictures, compact = false, viewed = false, actions }: 
 }) {
   // Streams rebuild picture objects and can reorder, replace or clear the list.
   // Prefer the stable host artifact ID over array index or refreshing URL.
-  const [selection, setSelection] = useState<{ id?: string; src: string; index: number } | null>(null);
+  const [selection, setSelection] = useState<PictureSelection | null>(null);
   const index = !selection ? -1 : findPictureIndex(pictures, selection);
   useLayoutEffect(() => {
-    if (selection && index < 0) setSelection(null);
-  }, [selection, index]);
+    if (index < 0) {
+      if (selection) setSelection(null);
+    } else {
+      const current = pictures[index];
+      if (!selection || selection.id !== current.id || selection.src !== current.src || selection.index !== index) {
+        setSelection({ id: current.id, src: current.src, index });
+      }
+    }
+  }, [pictures, index, selection]);
   function select(next: number | null) {
     setSelection(next === null ? null : {
       id: pictures[next].id, src: pictures[next].src, index: next,
@@ -85,8 +105,8 @@ export function Gallery({ pictures, compact = false, viewed = false, actions }: 
     } : undefined}
     data-compact={compact}
     data-viewed={viewed || undefined} role="group" aria-label={(viewed ? '已查看图像 · ' : '图片 · ') + pictures.length}>
-    {pictures.map((picture, i) => <span className="dc-item" key={picture.id ?? i}>
-      <Thumbnail key={picture.id ?? picture.src} picture={picture} viewed={viewed} open={() => select(i)} />
+    {pictures.map((picture, i) => <span className="dc-item" key={pictureIdentity(picture, i)}>
+      <Thumbnail picture={picture} viewed={viewed} open={() => select(i)} />
       {!compact && !viewed && <span className="dc-caption">
         <span title={picture.alt}>{picture.alt}</span>{actions?.(picture)}
       </span>}
@@ -114,20 +134,22 @@ export const ReplyPictures = createContext<readonly Picture[]>([]);
  * Never dereference a free-form path, URL, data URI or a different message. */
 export function ImageReference({href, children}: {href?: string; children?: ReactNode}) {
   const pictures = useContext(ReplyPictures);
-  const [selection, setSelection] = useState<{id?: string; src: string; index: number} | null>(null);
+  const [selection, setSelection] = useState<PictureSelection | null>(null);
   const Guard = useContext(PreviewGuard);
   const match = /^#image-([1-9]|1[0-2])$/.exec(href ?? '');
   const index = match ? Number(match[1]) - 1 : -1;
   const image = pictures[index];
-  const visible = selection ? (selection.id
-    ? pictures.some(picture => picture.id === selection.id)
-    : findPictureIndex(pictures, selection) >= 0) && !!image : false;
-  const activeIndex = selection ? (selection.id
-    ? pictures.findIndex(picture => picture.id === selection.id)
-    : findPictureIndex(pictures, selection)) : -1;
+  const activeIndex = selection ? findPictureIndex(pictures, selection) : -1;
   useLayoutEffect(() => {
-    if (selection && (!visible || activeIndex < 0)) setSelection(null);
-  }, [activeIndex, selection, visible]);
+    if (activeIndex < 0) {
+      if (selection) setSelection(null);
+    } else {
+      const current = pictures[activeIndex];
+      if (!selection || selection.id !== current.id || selection.src !== current.src || selection.index !== activeIndex) {
+        setSelection({ id: current.id, src: current.src, index: activeIndex });
+      }
+    }
+  }, [pictures, activeIndex, selection]);
   if (!image) return <span>{children}</span>;
   const select = (next: number | null) => setSelection(next === null ? null : {
     id: pictures[next].id, src: pictures[next].src, index: next,
@@ -137,7 +159,7 @@ export function ImageReference({href, children}: {href?: string; children?: Reac
       title={image.alt} onClick={() => select(index)}>
       <ImageIcon size={14} aria-hidden />{children || image.alt}
     </button>
-    {visible && activeIndex >= 0 && <>
+    {activeIndex >= 0 && <>
       {Guard && <Guard />}
       <Suspense fallback={<span role="status">正在打开预览…</span>}>
         <Preview pictures={pictures} index={activeIndex} select={select} />

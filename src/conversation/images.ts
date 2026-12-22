@@ -16,11 +16,14 @@ export interface Picture {
 
 /** Resolves the identity of a picture across reorder and URL refresh. */
 export function pictureIdentity(picture: Picture, index: number): string {
-  return picture.id?.trim() ? picture.id : `${picture.src}:${index}`;
+  return picture.id?.trim() ? `id:${picture.id}` : `index:${index}`;
 }
 
+export type PictureSelection = { id?: string; src: string; index: number };
+
 /** Finds a picture by stable ID first, falling back to source URL when the host omits IDs. */
-export function findPictureIndex(pictures: readonly Picture[], selection: { id?: string; src: string; index: number }): number {
+export function findPictureIndex(pictures: readonly Picture[], selection: PictureSelection | null): number {
+  if (!selection) return -1;
   if (selection.id) {
     const byId = pictures.findIndex(picture => picture.id === selection.id);
     if (byId >= 0) return byId;
@@ -52,7 +55,8 @@ export function publishedImages(value: unknown): PublishedImage[] {
         !data.startsWith(prefixes[mimeType as PublishedImage['mimeType']]) ||
         data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
     remaining -= data.length;
-    const stableId = typeof id === 'string' && id.trim() ? id.trim().slice(0, 128) : undefined;
+    const trimmed = typeof id === 'string' ? id.trim() : '';
+    const stableId = trimmed && trimmed.length <= 128 ? trimmed : undefined;
     result.push({ ...(stableId ? { id: stableId } : {}),
       mimeType: mimeType as PublishedImage['mimeType'], data,
       name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 180) : '图片 ' + (result.length + 1) });
