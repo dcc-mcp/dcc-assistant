@@ -70,6 +70,6 @@ test('standalone panel keeps image-only runtime, modal Escape/focus restore, and
   const preview = await readFile(new URL('../src/conversation/Preview.tsx', import.meta.url), 'utf8');
   assert.match(preview, /node\.showModal\(\)/);
   assert.match(preview, /node\.close\(\)/);
-  assert.match(preview, /trigger\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(preview, /focus\(\{ preventScroll: true \}\)/);
   assert.match(preview, /event\.key === 'Escape'/);
 });

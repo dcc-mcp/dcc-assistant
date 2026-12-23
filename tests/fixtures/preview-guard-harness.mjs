@@ -17,6 +17,7 @@ const reset = async () => { await act(async () => root.unmount()); root = create
 const thumbs = () => Array.from(document.querySelectorAll('.dc-thumb'));
 const guard = () => Boolean(document.querySelector('[data-testid=preview-guard]'));
 const delay = async () => { await act(async () => { await new Promise(r => setTimeout(r, 60)); }); };
+const escape = async () => { await act(async () => { document.querySelector('dialog').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); }); };
 
 try {
   const a = {id: 'A', src: '/signed/a?v=1', alt: 'A'};
@@ -44,6 +45,56 @@ try {
   await click(document.querySelector('dialog button[aria-label="关闭预览"]'));
   await delay();
   check('close: guard released', () => { if (guard()) throw new Error('guard not released on close'); });
+
+  // Escape must restore focus to the current thumbnail when an ID omission replaces the original trigger.
+  await gallery([a, b]);
+  thumbs()[0].focus();
+  await click(thumbs()[0]);
+  await delay();
+  await gallery([{src: a.src, alt: 'A'}, b]);
+  await escape();
+  await delay();
+  check('Escape restores focus after ID-less thumbnail replacement', () => {
+    if (guard()) throw new Error('guard still present after Escape');
+    if (document.activeElement !== thumbs()[0]) throw new Error('focus not restored to current thumbnail');
+  });
+
+  // Same-count ID replacements in a viewed strip must reattach ResizeObserver to the new wrappers.
+  const observed = [];
+  const NativeRO = window.ResizeObserver;
+  window.ResizeObserver = class extends NativeRO {
+    observe(el) { observed.push(el); return super.observe(el); }
+  };
+  const viewed = pictures => {
+    const node = document.createElement('div');
+    document.body.appendChild(node);
+    const nextRoot = createRoot(node);
+    return act(async () => {
+      nextRoot.render(h(PreviewGuard.Provider, {value: Guard}, h(Gallery, {pictures, viewed: true})));
+    }).then(() => nextRoot);
+  };
+  await reset();
+  const strip = document.createElement('div');
+  document.body.appendChild(strip);
+  const stripRoot = createRoot(strip);
+  const renderViewed = async pictures => {
+    await act(async () => {
+      stripRoot.render(h(PreviewGuard.Provider, {value: Guard}, h(Gallery, {pictures, viewed: true})));
+    });
+    return Array.from(strip.querySelectorAll('.dc-item'));
+  };
+  const firstItems = await renderViewed([{id: 'C', src: a.src, alt: 'C'}, {id: 'D', src: b.src, alt: 'D'}]);
+  const beforeCount = observed.length;
+  const nextItems = await renderViewed([{id: 'E', src: a.src, alt: 'E'}, {id: 'F', src: b.src, alt: 'F'}]);
+  check('ResizeObserver reattaches on same-count ID replacement', () => {
+    if (firstItems.some(el => el === nextItems[0] || el === nextItems[1])) throw new Error('wrappers were not replaced');
+    if (observed.length <= beforeCount) throw new Error('observer did not reattach');
+    if (!nextItems.every(el => observed.includes(el))) throw new Error('replacement wrapper not observed');
+  });
+  await act(async () => stripRoot.unmount());
+  strip.remove();
+  window.ResizeObserver = NativeRO;
+
   await gallery([]);
   check('empty list: no gallery', () => { if (thumbs().length) throw new Error('thumbs remain'); });
 

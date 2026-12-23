@@ -20,6 +20,7 @@ function Thumbnail({ picture, open, viewed }: { picture: Picture; open: () => vo
       setFailedSrc(null);
       setSize('');
       setShape('unknown');
+      setRatio(1);
     }
   }, [failed, failedSrc, picture.src]);
   return <button type="button" className="dc-thumb" data-shape={shape}
@@ -67,6 +68,7 @@ export function Gallery({ pictures, compact = false, viewed = false, actions }: 
     });
   }
   const rail = useRef<HTMLSpanElement>(null);
+  const identityKey = pictures.map((picture, i) => pictureIdentity(picture, i)).join('|');
   useLayoutEffect(() => {
     const node = rail.current;
     if (!viewed || !node) return;
@@ -85,8 +87,10 @@ export function Gallery({ pictures, compact = false, viewed = false, actions }: 
       observer.disconnect();
       node.removeEventListener('scroll', edges);
     };
-  }, [viewed, pictures.length]);
+  }, [viewed, identityKey]);
   const Guard = useContext(PreviewGuard);
+  const currentThumb = () => index >= 0
+    ? rail.current?.querySelectorAll<HTMLButtonElement>('.dc-thumb')[index] ?? null : null;
   if (!pictures.length) return null;
   return <><span ref={rail} className="dc-gallery" data-columns={viewed ? undefined : galleryColumns(pictures.length)}
     onKeyDown={viewed ? event => {
@@ -115,7 +119,7 @@ export function Gallery({ pictures, compact = false, viewed = false, actions }: 
     {index >= 0 && <>
       {Guard && <Guard />}
       <Suspense fallback={<span role="status">正在打开预览…</span>}>
-        <Preview pictures={pictures} index={index} select={select} />
+        <Preview pictures={pictures} index={index} select={select} focusFallback={currentThumb} />
       </Suspense>
     </>}
   </>;
@@ -161,7 +165,8 @@ export function ImageReference({href, children}: {href?: string; children?: Reac
     {activeIndex >= 0 && <>
       {Guard && <Guard />}
       <Suspense fallback={<span role="status">正在打开预览…</span>}>
-        <Preview pictures={pictures} index={activeIndex} select={select} />
+        <Preview pictures={pictures} index={activeIndex} select={select}
+          focusFallback={() => document.querySelector<HTMLButtonElement>('.dc-image-reference')} />
       </Suspense>
     </>}
     {!image && activeIndex < 0 && <span>{children}</span>}
