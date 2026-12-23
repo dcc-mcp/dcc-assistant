@@ -16,6 +16,7 @@ const publicDetails = [
 ];
 const base = { connected: true, instanceId, agent, sessions: [a], sessionId: a.id,
   messages: [], canSend: true, canCancel: false, canCreate: true };
+const models = { current: 'claude-sonnet', models: ['claude-sonnet', 'gpt-5'] };
 let state = base, rejectSend = false;
 function publish(next) { state = next; for (const fn of listeners) fn(); }
 function patch(delta) { publish({ ...state, ...delta }); }
@@ -53,12 +54,19 @@ mountAssistant(document.querySelector('#root'), {
     record('open', { instance, session }); patch({ sessionId: session, notice: undefined,
       messages: [reply('restored', session === a.id ? 'A restored' : 'B restored')] });
   },
+  async selectModel(instance, session, modelId, expectedModelId) {
+    check(instance, session);
+    if (!state.modelSelection || state.modelSelection.current !== expectedModelId) throw Error('Stale fixture model');
+    if (modelId !== '@default' && !state.modelSelection.models.includes(modelId)) throw Error('Unknown fixture model');
+    record('selectModel', { instance: instanceId, session, modelId, expectedModelId });
+    patch({ modelSelection: { ...state.modelSelection, current: modelId } });
+  },
 });
 
 export function ledger() { return structuredClone(receipts); }
 export function scenario(name) {
   switch (name) {
-    case 'composer': return publish({ ...base, sessions: [a, b], composer: {
+    case 'composer': return publish({ ...base, sessions: [a, b], modelSelection: models, composer: {
       attachmentBytes: 4096, imageBytes: 4096, skills: [{ id: 'fixture-skill', label: 'Fixture skill' }],
     } });
     case 'stream':
@@ -80,6 +88,8 @@ export function scenario(name) {
       kind: 'diff', path: 'large-fixture.txt', status: 'completed',
       patch: Array.from({ length: 250 }, (_, i) => `+Public line ${i + 1}`).join('\n'),
     }])] });
+    case 'model-busy': return patch({ modelSelection: models, canSend: false,
+      pending: { key: 'r', input: 'Reading draft', text: '' }, canCancel: true });
     case 'revoke-cancel': return patch({ canCancel: false });
     case 'permit-cancel': return patch({ canCancel: true });
     case 'long-reply': return patch({ messages: [reply('long', Array.from({ length: 90 }, (_, i) => `Paragraph ${i + 1}`).join('\n\n'))] });

@@ -94,6 +94,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   const mode = reading.getByRole('combobox', { name: '对话模式', exact: true });
   const scale = reading.getByRole('combobox', { name: '对话字号', exact: true });
   const nativeMode = reading.locator('select[aria-label="对话模式"]');
+  const modelSelect = page.getByRole('combobox', { name: '当前会话模型', exact: true });
   const isOpen = () => reading.evaluate(el => el.open);
   async function openReading() {
     await toggle.waitFor();
@@ -124,6 +125,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   const history = button('记录'), chat = button('对话'), running = page.locator('.av-run-status[role=status]');
   const scenario = name => page.evaluate(async n => (await import('./fixture.js')).scenario(n), name);
   const ledger = () => page.evaluate(async () => (await import('./fixture.js')).ledger());
+  const commandLedger = async () => (await ledger()).filter(r => r.kind !== 'selectModel');
   const observe = () => page.evaluate(() => ({ mode: document.querySelector('select[aria-label="对话模式"]')?.value,
     draft: document.querySelector('textarea')?.value, current: document.querySelector('[aria-current="page"] strong')?.textContent,
     running: document.querySelector('.av-run-status')?.textContent, alerts: [...document.querySelectorAll('[role=alert]')].map(el => el.textContent) }));
@@ -157,6 +159,9 @@ export async function coverModes({ page, cdp, base, report, save }) {
     const modes = actionable.filter(el => el.name === '对话模式');
     assert.equal(modes.length, await isOpen() ? 1 : 0, id);
     for (const item of modes) assert.ok(item.role === 'combobox' && !item.disabled && item.visibleHitSelf, id);
+    const picker = actionable.filter(el => el.name === '当前会话模型');
+    assert.ok(picker.length <= 1, id);
+    for (const item of picker) assert.ok(item.role === 'combobox' && item.visibleHitSelf, id);
     return state;
   }
   async function keyboardCycle(id, compactPane) {
@@ -242,6 +247,12 @@ export async function coverModes({ page, cdp, base, report, save }) {
     const add = button('添加附件、引用或 Skill');
     await add.waitFor();
     await input.fill('Reading draft');
+    await modelSelect.waitFor();
+    assert.deepEqual(await modelSelect.locator('option').evaluateAll(items => items.map(o => o.value)),
+      ['@default', 'claude-sonnet', 'gpt-5']);
+    assert.equal(await modelSelect.inputValue(), 'claude-sonnet');
+    assert.ok(await modelSelect.isEnabled());
+    await capture('session-model-visible');
     const fontSize = () => input.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     const before = await fontSize();
     await openReading();
@@ -286,7 +297,24 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await input.fill('');
     await scenario('restore');
     await add.waitFor({ state: 'detached' });
-    assert.deepEqual(await ledger(), []);
+    assert.equal((await commandLedger()).length, 0);
+  });
+  await action('Select a model for the current host conversation and reset to runtime default', async () => {
+    await scenario('composer');
+    await modelSelect.waitFor();
+    await modelSelect.selectOption('gpt-5');
+    await page.waitForFunction(() => document.querySelector('select[aria-label="当前会话模型"]')?.value === 'gpt-5');
+    assert.deepEqual((await ledger()).filter(r => r.kind === 'selectModel'),
+      [{ kind: 'selectModel', instance: 'test-instance', session: 'a', modelId: 'gpt-5', expectedModelId: 'claude-sonnet' }]);
+    await capture('session-model-selected');
+    await modelSelect.selectOption('@default');
+    await page.waitForFunction(() => document.querySelector('select[aria-label="当前会话模型"]')?.value === '@default');
+    assert.equal((await ledger()).filter(r => r.kind === 'selectModel').length, 2);
+    await scenario('model-busy');
+    assert.ok(await modelSelect.isDisabled());
+    await capture('session-model-busy');
+    await scenario('restore');
+    await absent(modelSelect);
   });
   await action('Resize split history using the separator keyboard control', async () => {
     const divider = page.getByRole('separator', { name: '调整会话侧栏宽度' });
@@ -309,7 +337,8 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await openReading();
     await mode.focus(); await mode.press('ArrowDown');
     assert.equal(await mode.inputValue(), 'coding'); assert.equal(await input.inputValue(), prompt);
-    await mode.press('ArrowUp'); assert.equal(await mode.inputValue(), 'simple'); await closeReading(); assert.deepEqual(await ledger(), []);
+    await mode.press('ArrowUp'); assert.equal(await mode.inputValue(), 'simple'); await closeReading();
+    assert.equal((await commandLedger()).length, 0);
   });
   await action('Send once using the button', async () => { await send.click(); await running.waitFor();
     assert.deepEqual(await nextReceipt('send', 1), { kind:'send', instance:'test-instance', session:'a', text:prompt }); });
@@ -341,7 +370,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await page.screenshot({ path: resolve(report.dir, 'coding-stream.png') });
   await action('Switch streaming run to Simple without a second dispatch', async () => {
     await choose('simple'); await details(false); await running.waitFor(); assert.equal(await input.inputValue(), 'Draft during pending');
-    await nextReceipt('send', 1); assert.equal((await ledger()).length, 1);
+    await nextReceipt('send', 1); assert.equal((await commandLedger()).length, 1);
   });
   assert.equal(await page.locator('.av-agent-user-text').innerText(), prompt);
   assert.ok((await page.locator('.av-agent-reply code').allTextContents()).some(code => code.trim() === literal));
@@ -455,7 +484,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
     assert.equal(await page.evaluate(() => localStorage.getItem('dcc-buddy:conversation-mode:v1')), 'coding');
     assert.equal(await page.evaluate(() => localStorage.getItem('dcc-assistant:conversation-mode:v1')), 'coding');
     report.hostReceipts = await ledger(); await page.reload(); await restoredMode('coding');
-    assert.deepEqual(await ledger(), []); await capture('coding-persisted-compact');
+    assert.deepEqual(await commandLedger(), []); await capture('coding-persisted-compact');
   });
   await scenario('long-reply'); const viewport = page.locator('.av-agent-viewport');
   await action('Scroll up, then jump to latest on overflow', async () => {
@@ -475,7 +504,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
       Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Synthetic storage unavailable', 'SecurityError'); } }); });
     await page.reload(); await restoredMode('simple');
     await choose('coding'); await capture('storage-unavailable-in-memory');
-    await page.reload(); await restoredMode('simple'); assert.deepEqual(await ledger(), []);
+    await page.reload(); await restoredMode('simple'); assert.deepEqual(await commandLedger(), []);
   });
   report.gaps.push('Native hosts and model/transport integration are deliberately not exercised; clipboard results are verified against the fixture write sink only.');
 }

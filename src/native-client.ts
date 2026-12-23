@@ -6,6 +6,7 @@ import { hostPolicy, type HostAppearance } from './conversation/HostTheme.js';
 import { validRun } from './presentation.js';
 import { ReplyStream, type HostProgress } from './reply-stream.js';
 import { workspaceCapability, workspaceId } from './workspace.js';
+import { matchesSelection, modelSelection } from './model-selection.js';
 import { conversationPreferences } from './conversation/preferences.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
@@ -29,6 +30,7 @@ export interface HostTransport {
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
   /** Narrow native directory picker. No path or permission crosses the bridge. */
   chooseWorkspace?(sessionId: string): Promise<void>;
+  selectModel?(sessionId: string, modelId: string, expectedModelId: string): Promise<void>;
   clearWorkspace?(sessionId: string, workspaceId: string): Promise<void>;
 }
 export interface HostMountOptions {
@@ -68,6 +70,7 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
       !value.notice && !value.outcome,
     canCancel: !!pending && !value.outcome && value.canCancel === true && validRun(pending),
     workspace: workspaceCapability(value.workspace),
+    ...(sessionId && client.selectModel ? {modelSelection: modelSelection(value.modelSelection)} : {}),
     dictation: sessionId && client.dictation ? dictationCapability(value.dictation) : undefined,
     ...(value.reconnected === true && !sessionId && identifier(value.previousSessionId)
       ? {reconnected:true as const, previousSessionId:value.previousSessionId} : {}),
@@ -336,6 +339,36 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       writing = false;
       schedule();
     }
+  }
+  if (typeof bridge.selectModel === 'function') {
+    client.selectModel = async (instance, session, modelId, expected) => {
+      const rendered = snapshot;
+      if (writing || recorder || inputPending) throw new Error('Host operation pending');
+      writing = true;
+      clearTimeout(timer);
+      try {
+        if (reading) await reading;
+        requireBinding(instance);
+        if (!bridge.selectModel || snapshot.agent?.id !== rendered.agent?.id ||
+            [rendered, snapshot].some(view => view.agent?.id !== rendered.agent?.id ||
+              view.sessionId !== session || view.pending || !view.canSend ||
+              !matchesSelection(view.modelSelection, expected, modelId))) {
+          throw new Error('Host model selection changed');
+        }
+        try {
+          await bridge.selectModel(session, modelId, expected);
+        } finally {
+          await refresh();
+        }
+        if (snapshot.agent?.id !== rendered.agent?.id || snapshot.sessionId !== session ||
+            snapshot.modelSelection?.current !== modelId) {
+          throw new Error('Host model selection not confirmed');
+        }
+      } finally {
+        writing = false;
+        schedule();
+      }
+    };
   }
   if (typeof bridge.chooseWorkspace === 'function') {
     client.chooseWorkspace = (instance, session) => workspaceAction(instance, session, false);
