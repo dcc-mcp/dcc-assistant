@@ -14,6 +14,7 @@ import {
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
 import { optionScroll } from '../conversation/reading-layout.js';
 import { composingKey } from '@auroraview/agent-ui/composer-targets';
+import { skillOptions } from '../skill-catalog.js';
 
 export function useComposerContext(source: ComposerSource | undefined, sessionId?: string) {
   const [files, setFiles] = useState<File[]>([]);
@@ -249,6 +250,7 @@ type MenuProps = ComposerProps & {source: ComposerSource};
 export function ComposerPicker({menu, source, draft, disabled, finish}: MenuProps & {
   menu: 'references' | 'skills'; finish: () => void;
 }) {
+  const [query, setQuery] = useState('');
   if (menu === 'references') {
     const options = mentionOptions(source, draft);
     return <>
@@ -269,19 +271,32 @@ export function ComposerPicker({menu, source, draft, disabled, finish}: MenuProp
     </>;
   }
 
+  const {skills, dccSkills} = source.capabilities;
+  const items = skillOptions(skills, dccSkills, query);
   return <>
     <p>本轮可选一个 Skill，不会授予工具权限。</p>
-    {source.capabilities.skills.map(item => {
+    {!!dccSkills?.length && <input className="cm-skill-search" type="search" aria-label="搜索当前实例技能"
+      placeholder="搜索当前实例技能" value={query} onChange={event => setQuery(event.currentTarget.value)}
+      onKeyDown={event => {
+        if (composingKey(event.nativeEvent)) { event.stopPropagation(); return; }
+        if (event.key === 'Enter') event.preventDefault();
+        if (!['Escape', 'Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) event.stopPropagation();
+      }} />}
+    {!items.length && <p role="status">没有匹配的技能</p>}
+    {items.map((item, index) => {
       const selected = draft.skill === item.id;
-      return <button type="button" key={item.id} aria-pressed={selected}
-        disabled={disabled || draft.choice?.kind === 'target'} onClick={() => {
+      return <Fragment key={item.id}>
+        {item.group && item.group !== items[index - 1]?.group && <p><strong>{item.group}</strong></p>}
+        <button type="button" aria-pressed={selected}
+        disabled={!item.enabled || disabled || draft.choice?.kind === 'target'} onClick={() => {
           if (selected) draft.removeSkill();
           else draft.selectSkill(item.id);
           finish();
         }}>
         <span title={item.label}>{item.label}{item.detail && <small>{item.detail}</small>}</span>
         {selected && <Check size={14} />}
-      </button>;
+        </button>
+      </Fragment>;
     })}
   </>;
 }
@@ -303,7 +318,8 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   const fileDisabled = disabled || full || !attachmentBytes || outgoing;
   const imageDisabled = disabled || full || !imageBytes || !!draft.choice || draft.files.some(isReferenceImage);
   const referenceDisabled = disabled || (!source.references.length && !exchanges);
-  const skillDisabled = disabled || !skills.length || outgoing;
+  const hasSkills = !!(skills.length || source.capabilities.dccSkills?.length);
+  const skillDisabled = disabled || !hasSkills || outgoing;
   const imageHint = draft.choice ? '交接不能搭配参考图' : !imageBytes ? '宿主不支持参考图' : full ? '附件已满'
     : draft.files.some(isReferenceImage) ? '每轮仅一张，请先移除已有参考图'
     : `PNG、JPEG 或 WebP · 最大 ${fileSizeLabel(imageBytes)} · Ctrl+V`;
@@ -315,7 +331,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
     if (disabled) setMenu(undefined);
     else if (menu) {
       popup.current?.focus({preventScroll: true});
-      popup.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({preventScroll: true});
+      popup.current?.querySelector<HTMLElement>('.cm-skill-search, button:enabled')?.focus({preventScroll: true});
     }
   }, [menu, disabled]);
 
@@ -433,7 +449,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       title={exchanges || source.references.length ? referenceLabel + ' (@)' : '没有其他可引用的会话'}
       disabled={referenceDisabled} {...trigger('references')}>@</button>
     <button type="button" className="av-agent-mention-button cm-skill-trigger" aria-label="选择本轮 Skill"
-      title={outgoing ? '投递交接不能搭配 Skill' : skillLabel || (skills.length ? '选择本轮 Skill ($)' : '宿主未提供 Skill')}
+          title={outgoing ? '投递交接不能搭配 Skill' : skillLabel || (hasSkills ? '选择本轮 Skill ($)' : '宿主未提供 Skill')}
       disabled={skillDisabled} {...trigger('skills')}>
       <span>$</span><span className="cm-skill-label">Skills</span>
       <ChevronDown size={12} />
@@ -468,7 +484,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
           </span>
         </button>
         <button type="button" disabled={skillDisabled} onClick={() => setMenu('skills')}>
-          <kbd>$</kbd><span>{skills.length ? '选择本轮 Skill' : '宿主未提供 Skill'}
+          <kbd>$</kbd><span>{hasSkills ? '选择本轮 Skill' : '宿主未提供 Skill'}
             {!skillDisabled && <small>输入 $ 搜索 Skill</small>}
           </span>
         </button>
