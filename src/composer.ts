@@ -1,5 +1,5 @@
 import type { Session } from './client.js';
-import { normalizeDccSkills, type DccSkill } from './skill-catalog.js';
+import { hasUnreadableDccSkills, normalizeDccSkills, type DccSkill } from './skill-catalog.js';
 import {
   expiredHandoff, findHandoff, handoffConflict, handoffIds, handoffTextError, hasHandoff,
   sameHandoff, scopedHandoffs, type HandoffCapabilities, type HandoffChoice, type HandoffIds,
@@ -76,8 +76,10 @@ export function composerCapabilities(caps: ComposerCapabilities | undefined, ins
   const bytes = (limit: number) => Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
   const declared = Array.isArray(caps.skills) ? uniqueItems<ComposerSkill>(caps.skills) : [];
   const kinds = new Map(declared.map(item => [item.id, inspectionKind(item)]));
+  const unreadable = hasUnreadableDccSkills(caps.dccSkills);
   const inventory = normalizeDccSkills(caps.dccSkills, declared);
-  const blocked = new Set(inventory.filter(item => !item.selectable).map(item => item.id));
+  const blocked = new Set(unreadable ? declared.map(item => item.id)
+    : inventory.filter(item => !item.selectable).map(item => item.id));
   const skills = declared.filter(item => !blocked.has(item.id))
     .map(({id, label, detail}) => ({id, label, detail, inspection: kinds.get(id)}));
   return {

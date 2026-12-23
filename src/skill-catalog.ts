@@ -29,6 +29,11 @@ export function normalizeDccSkills(value: unknown, choices: readonly ComposerSki
   return [...rows.values()];
 }
 
+/** A present but unreadable inventory must fail closed rather than look like a legacy host. */
+export function hasUnreadableDccSkills(value: unknown): boolean {
+  return value !== undefined && (!Array.isArray(value) || value.length > 1024);
+}
+
 export interface MenuSkill extends ComposerSkill {
   enabled: boolean;
   group?: string;

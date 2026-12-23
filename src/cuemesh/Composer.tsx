@@ -272,15 +272,24 @@ export function ComposerPicker({menu, source, draft, disabled, finish}: MenuProp
   }
 
   const {skills, dccSkills} = source.capabilities;
-  const items = skillOptions(skills, dccSkills, query);
+  const searchable = !!dccSkills?.length;
+  const items = skillOptions(skills, searchable ? dccSkills : [], searchable ? query : '');
   return <>
     <p>本轮可选一个 Skill，不会授予工具权限。</p>
-    {!!dccSkills?.length && <input className="cm-skill-search" type="search" aria-label="搜索当前实例技能"
+    {searchable && <input className="cm-skill-search" type="search" aria-label="搜索当前实例技能"
       placeholder="搜索当前实例技能" value={query} onChange={event => setQuery(event.currentTarget.value)}
       onKeyDown={event => {
         if (composingKey(event.nativeEvent)) { event.stopPropagation(); return; }
         if (event.key === 'Enter') event.preventDefault();
         if (!['Escape', 'Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) event.stopPropagation();
+        if (event.key === 'Tab') {
+          event.preventDefault();
+          event.stopPropagation();
+          const buttons = Array.from(event.currentTarget.closest('.cm-composer-add-menu')
+            ?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []);
+          const index = event.shiftKey ? buttons.length - 1 : 0;
+          buttons[index]?.focus({preventScroll: true});
+        }
       }} />}
     {!items.length && <p role="status">没有匹配的技能</p>}
     {items.map((item, index) => {
@@ -414,6 +423,18 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       return;
     }
     if (action.kind === 'first' || action.kind === 'last' || action.kind === 'next') {
+      if (event.key === 'Tab' && event.target instanceof HTMLInputElement &&
+        event.target.classList.contains('cm-skill-search')) return;
+      if (event.key === 'Tab' && event.shiftKey) {
+        const search = popup.current?.querySelector<HTMLInputElement>('.cm-skill-search');
+        const choices = Array.from(popup.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []);
+        if (search && event.target === choices[0]) {
+          event.preventDefault();
+          event.stopPropagation();
+          search.focus({preventScroll: true});
+          return;
+        }
+      }
       focusChoice(event, action.kind, action.kind === 'next' ? (event.key === 'Tab' ? event.shiftKey : action.reverse) : false);
       return;
     }

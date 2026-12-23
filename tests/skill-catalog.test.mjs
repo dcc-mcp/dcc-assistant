@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {composerCapabilities, selectionError} from '../.test-build/composer.js';
-import {skillOptions} from '../.test-build/skill-catalog.js';
+import {hasUnreadableDccSkills, skillOptions} from '../.test-build/skill-catalog.js';
 
 const skills = [{id: 'blender-camera', label: '相机'}, {id: 'blender-scene', label: '场景'}];
 const inventory = [
@@ -48,4 +48,22 @@ test('legacy choices keep their presentation, and unloaded choices require an ex
   assert.equal(selectionError({capabilities: c, references: []}, {files: [], references: []}), undefined);
   assert.equal(selectionError({capabilities: c, references: []},
     {skill: 'blender-camera', files: [], references: []}), undefined);
+});
+
+test('unreadable DCC inventory fails closed while absent or empty inventory stays legacy', () => {
+  assert.equal(hasUnreadableDccSkills(undefined), false);
+  assert.equal(hasUnreadableDccSkills([]), false);
+  assert.equal(hasUnreadableDccSkills('broken'), true);
+  assert.equal(hasUnreadableDccSkills({}), true);
+  assert.equal(hasUnreadableDccSkills(Array.from({length: 1025}, () => ({}))), true);
+  for (const broken of ['broken', {}, Array.from({length: 1025}, () => ({}))]) {
+    const c = caps(broken);
+    assert.deepEqual(c.skills, []);
+    assert.equal('dccSkills' in c, false);
+    assert.match(selectionError({capabilities: c, references: []},
+      {skill: 'blender-camera', files: [], references: []}), /不可用/);
+  }
+  const empty = caps([]);
+  assert.deepEqual(empty.skills, skills);
+  assert.equal('dccSkills' in empty, false);
 });
