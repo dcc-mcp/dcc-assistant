@@ -350,7 +350,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
         if (reading) await reading;
         requireBinding(instance);
         if (!bridge.selectModel || snapshot.agent?.id !== rendered.agent?.id ||
-            [rendered, snapshot].some(view => view.sessionId !== session || view.pending || !view.canSend ||
+            [rendered, snapshot].some(view => view.agent?.id !== rendered.agent?.id ||
+              view.sessionId !== session || view.pending || !view.canSend ||
               !matchesSelection(view.modelSelection, expected, modelId))) {
           throw new Error('Host model selection changed');
         }
@@ -359,7 +360,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
         } finally {
           await refresh();
         }
-        if (snapshot.sessionId !== session || snapshot.modelSelection?.current !== modelId) {
+        if (snapshot.agent?.id !== rendered.agent?.id || snapshot.sessionId !== session ||
+            snapshot.modelSelection?.current !== modelId) {
           throw new Error('Host model selection not confirmed');
         }
       } finally {

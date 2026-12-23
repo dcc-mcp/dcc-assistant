@@ -4,15 +4,19 @@ import {setImmediate as flush} from 'node:timers/promises';
 import {createHostClient} from '../.test-build/native-client.js';
 import {act} from '../.test-build/client.js';
 import {modelSelection} from '../.test-build/model-selection.js';
+import {createElement} from 'react';
+import {build} from 'vite';
+import {renderToStaticMarkup} from 'react-dom/server';
 
 const instance = '11111111-2222-4333-8444-555555555555';
 const session = {id: 'one', agent_id: 'agent', updated_at: ''};
 const menu = {current:'first', models:['first','second']};
 const intent = {kind:'selectModel', expectedModelId:'first', modelId:'second'};
 
-function view(selection = menu) {
+function view(selection = menu, patch = {}) {
   return {instanceId:instance, connected:true, agent:{id:'agent'}, sessions:[session], sessionId:session.id,
-    messages:[{id:'msg',role:'user',content:'test'}], canSend:true, canCreate:true, canCancel:false, modelSelection:selection};
+    messages:[{id:'msg',role:'user',content:'test'}], canSend:true, canCreate:true, canCancel:false,
+    ...(selection ? {modelSelection:selection} : {}), ...patch};
 }
 
 async function fixture(t, change) {
@@ -69,4 +73,37 @@ test('legacy bridges hide the selector and unavailable or busy menus cannot writ
   assert.deepEqual(writes,[]);
   await assert.rejects(act(client,before,intent), /not confirmed/);
   assert.equal(writes.length,1);
+});
+
+test('the session model picker renders only for a capable host and disables while busy', async () => {
+  await build({
+    configFile:false, logLevel:'error', base:'/assistant/', publicDir:false,
+    build:{ssr:true, outDir:'.test-build/model-selection-ssr', emptyOutDir:true,
+      rollupOptions:{input:{Assistant:'src/Assistant.tsx'}}},
+  });
+  const {Assistant} = await import('../.test-build/model-selection-ssr/Assistant.js');
+  const store = new Map();
+  globalThis.localStorage = {getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)};
+  globalThis.window = {localStorage: globalThis.localStorage, addEventListener() {}, removeEventListener() {}};
+  globalThis.document = {documentElement:{dataset:{}}, visibilityState:'visible'};
+  const base = {
+    instanceId:instance,
+    subscribe:() => () => {},
+    send:async () => {}, cancel:async () => {}, createSession:async () => {}, openSession:async () => {},
+  };
+  const render = (selection, patch = {}) => renderToStaticMarkup(createElement(Assistant, {client:{
+    ...base, ...(selection ? {selectModel:async () => {}} : {}),
+    getSnapshot:() => view(selection, patch),
+  }}));
+  const selectTag = html => html.match(/<select[^>]*aria-label="当前会话模型"[^>]*>/u)?.[0] ?? '';
+
+  assert.doesNotMatch(render(undefined), /当前会话模型/);
+  const idle = render(menu);
+  assert.match(idle, /<label[^>]*>模型<\/label><select[^>]*aria-label="当前会话模型"/);
+  assert.match(idle, /<option value="@default">运行时默认<\/option>/);
+  assert.match(idle, /<option value="first" selected="">first<\/option>/);
+  assert.match(idle, /<option value="second">second<\/option>/);
+  assert.doesNotMatch(selectTag(idle), /disabled/);
+  assert.match(selectTag(render(menu, {canSend:false})), /disabled/);
+  assert.match(selectTag(render(menu, {pending:{key:'run', input:'x', text:''}, canCancel:true, canSend:false})), /disabled/);
 });

@@ -9,6 +9,7 @@ import type { AssistantProfile, RunOutcome, RunPhase } from './brand/portrait.js
 import { checkedInspection, checkedTurn, composerSource, type ComposerCapabilities, type TurnContext } from './composer.js';
 import { checkedWorkspace, type WorkspaceCapability } from './workspace.js';
 import { checkedInputBody, inputReceipt, InputNotSent, type RunInputBody } from './run-input.js';
+import { matchesSelection, type ModelSelection } from './model-selection.js';
 
 /** Presentation contract: the trusted host, not this page, owns auth, lifetime and authorization. */
 export interface Agent {
@@ -181,4 +182,3 @@ export async function act(binding: AssistantClient | undefined, rendered: ViewSt
   }
   throw new Error('当前会话不允许此操作。');
 }
-import { matchesSelection, type ModelSelection } from './model-selection.js';
