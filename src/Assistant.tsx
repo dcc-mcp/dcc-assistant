@@ -174,6 +174,17 @@ export function Assistant({client, motionPreference}: {
         onClear={client?.clearWorkspace && workspace.selected ? () =>
           void run({kind:'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop) : undefined} />
     : undefined;
+  const models = session && client?.selectModel ? view.modelSelection : undefined;
+  const modelPicker = models && <label className="cm-session-model">
+    <span>模型</span>
+    <select aria-label="当前会话模型" title="仅更改当前会话的后续消息"
+      value={models.current} disabled={locked || !view.canSend}
+      onChange={event => void run({kind:'selectModel', modelId:event.currentTarget.value,
+        expectedModelId:models.current}).catch(noop)}>
+      <option value="@default">运行时默认</option>
+      {models.models.map(id => <option key={id} value={id}>{id}</option>)}
+    </select>
+  </label>;
   const voice = session && view.dictation && client?.dictation
     ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
         preferredLocale={preferences?.dictationLocale}
@@ -244,7 +255,8 @@ export function Assistant({client, motionPreference}: {
       <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
         activityDisplay={preferences?.reasoningDisplayMode}
         draft={recovered && recovered.sessionId===session?.id ? recovered : undefined}
-        project={workspaceControls} voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
+        project={modelPicker ? <>{modelPicker}{workspaceControls}</> : workspaceControls}
+        voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
         emptyPrompt={scenePrompt(embedded?.policy.id ?? view.host?.id, composer?.capabilities.skills)}

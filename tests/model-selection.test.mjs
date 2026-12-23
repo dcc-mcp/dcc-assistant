@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {setImmediate as flush} from 'node:timers/promises';
+import {createHostClient} from '../.test-build/native-client.js';
+import {act} from '../.test-build/client.js';
+import {modelSelection} from '../.test-build/model-selection.js';
+
+const instance = '11111111-2222-4333-8444-555555555555';
+const session = {id: 'one', agent_id: 'agent', updated_at: ''};
+const menu = {current:'first', models:['first','second']};
+const intent = {kind:'selectModel', expectedModelId:'first', modelId:'second'};
+
+function view(selection = menu) {
+  return {instanceId:instance, connected:true, agent:{id:'agent'}, sessions:[session], sessionId:session.id,
+    messages:[{id:'msg',role:'user',content:'test'}], canSend:true, canCreate:true, canCancel:false, modelSelection:selection};
+}
+
+async function fixture(t, change) {
+  let current = view();
+  const writes = [];
+  const client = createHostClient(instance, {
+    read: async () => current,
+    dispatch: async () => { throw new Error('model changes may not use generic dispatch'); },
+    ...(change ? {selectModel: async (...args) => {
+      writes.push(args);
+      current = change(current, ...args);
+    }} : {}),
+  }, {surface:'blender'});
+  t.after(client.dispose);
+  client.client.subscribe(() => {});
+  await flush();
+  return {client:client.client, writes};
+}
+
+test('menu accepts only explicit model IDs and never exposes provider configuration', () => {
+  assert.deepEqual(modelSelection({...menu, providerConfig: {private:true}}), menu);
+  for (const models of [[], ['same','same'], ['bad value'], ['https://example.invalid'], ['@default'], [null]]) {
+    assert.equal(modelSelection({current:'@default', models}), undefined);
+  }
+  assert.equal(modelSelection({current:'missing',models:['a']}), undefined);
+});
+
+test('changing the current model preserves the host, conversation and messages', async t => {
+  const {client,writes} = await fixture(t,(before,_session,id) =>
+    ({...before,modelSelection:{...menu,current:id}}));
+  const before=client.getSnapshot();
+  await act(client,before,intent);
+  const after=client.getSnapshot();
+  assert.equal(after.modelSelection.current,'second');
+  assert.equal(after.sessionId,before.sessionId);
+  assert.equal(after.instanceId,instance);
+  assert.deepEqual(after.messages,before.messages);
+  assert.deepEqual(writes,[['one','second','first']]);
+  await assert.rejects(act(client,before,intent));
+  assert.equal(writes.length,1);
+  await act(client,after,{...intent,modelId:'@default',expectedModelId:'second'});
+  assert.equal(client.getSnapshot().modelSelection.current,'@default');
+});
+
+test('legacy bridges hide the selector and unavailable or busy menus cannot write', async t => {
+  const legacy=await fixture(t);
+  assert.equal(legacy.client.getSnapshot().modelSelection, undefined);
+  await assert.rejects(act(legacy.client,legacy.client.getSnapshot(),intent));
+  const {client,writes}=await fixture(t,before=>before);
+  const before=client.getSnapshot();
+  await assert.rejects(act(client,before,{...intent,modelId:'unknown'}));
+  await assert.rejects(act(client,{...before,pending:{key:'inflight'}},intent));
+  await assert.rejects(act(client,{...before,sessionId:'other'},intent));
+  assert.deepEqual(writes,[]);
+  await assert.rejects(act(client,before,intent), /not confirmed/);
+  assert.equal(writes.length,1);
+});

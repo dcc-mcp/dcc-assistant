@@ -47,6 +47,7 @@ export interface ViewState {
   canCreate: boolean;
   /** Opt-in, session-scoped capabilities. An absent composer retains plain text sends. */
   composer?: ComposerCapabilities;
+  modelSelection?: ModelSelection;
   /** Trusted host advertisement for the optional Code-mode workspace picker. */
   workspace?: WorkspaceCapability;
   dictation?: DictationCapability;
@@ -62,6 +63,7 @@ export interface AssistantClient {
   /** An optional, narrow native focus handoff. The host validates the destination. */
   returnHostFocus?(instanceId: string, destination: string): Promise<void>;
   chooseWorkspace?(instanceId: string, sessionId: string): Promise<void>;
+  selectModel?(instanceId: string, sessionId: string, modelId: string, expectedModelId: string): Promise<void>;
   clearWorkspace?(instanceId: string, sessionId: string, workspaceId: string): Promise<void>;
   subscribe(onChange: () => void): () => void;
   openSession(instanceId: string, id: string): Promise<void>;
@@ -108,6 +110,7 @@ export type Intent =
   | {kind: 'create'}
   | {kind: 'returnFocus'}
   | {kind: 'chooseWorkspace'}
+  | {kind: 'selectModel'; modelId: string; expectedModelId: string}
   | {kind: 'clearWorkspace'; workspaceId: string};
 function checkedView(client: AssistantClient | undefined, rendered: ViewState) {
   const latest = client && scoped(client, client.getSnapshot());
@@ -142,6 +145,15 @@ export async function act(binding: AssistantClient | undefined, rendered: ViewSt
     }
     throw new Error('宿主焦点已更改。');
   }
+  if (intent.kind === 'selectModel') {
+    const {modelId, expectedModelId} = intent;
+    if (!session || !client.selectModel || latest.pending || rendered.pending || !rendered.canSend || !latest.canSend ||
+        !matchesSelection(rendered.modelSelection, expectedModelId, modelId) ||
+        !matchesSelection(latest.modelSelection, expectedModelId, modelId)) {
+      throw new Error('会话或可用模型已更改，请重新选择。');
+    }
+    return client.selectModel(instance, session.id, modelId, expectedModelId);
+  }
   if (intent.kind === 'chooseWorkspace' || intent.kind === 'clearWorkspace') {
     if (latest.pending || rendered.pending || !session) throw new Error('生成中无法更改工作区。');
     if (!latest.workspace?.supported || !rendered.workspace?.supported) throw new Error('宿主不支持工作区选择。');
@@ -169,3 +181,4 @@ export async function act(binding: AssistantClient | undefined, rendered: ViewSt
   }
   throw new Error('当前会话不允许此操作。');
 }
+import { matchesSelection, type ModelSelection } from './model-selection.js';
