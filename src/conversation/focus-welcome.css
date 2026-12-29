@@ -1,5 +1,5 @@
-/* Copyright (c) 2026 Long Hao. MIT. Adapted from Desktop occasion/illustration.css.
-   Pigment fallbacks match src/styles/tokens.css at ec6796699ce98a121c0c20948356b16e0194ece6. */
+/* Copyright (c) 2026 Long Hao. MIT. Adapted from Desktop occasion/illustration.css. */
+@import './illustration-tokens.css';
 .dcc-illustrated-greeting {
   container: dc-focus-welcome / inline-size;
   display: flex;
@@ -42,28 +42,28 @@
   margin: 0 auto calc(8px + 5px * var(--chat-growth, 0));
   pointer-events: none;
   user-select: none;
-  --art-shadow: var(--dcc-illustration-shadow, #263644);
+  --art-shadow: var(--dcc-illustration-shadow);
 }
 .dcc-home-art[data-palette="ice"] {
-  --art-ink: var(--dcc-illustration-ice, #71adc7);
-  --art-light: var(--dcc-illustration-snow, #d4edf4);
-  --art-accent: var(--dcc-illustration-copper, #ecb269);
+  --art-ink: var(--dcc-illustration-ice);
+  --art-light: var(--dcc-illustration-snow);
+  --art-accent: var(--dcc-illustration-copper);
 }
 .dcc-home-art[data-palette="vermilion"] {
-  --art-ink: var(--dcc-illustration-vermilion, #dc4c39);
-  --art-light: var(--dcc-illustration-silk, #ffe1b2);
-  --art-accent: var(--dcc-illustration-gold, #e6ad4d);
-  --art-shadow: var(--dcc-illustration-lacquer, #733932);
+  --art-ink: var(--dcc-illustration-vermilion);
+  --art-light: var(--dcc-illustration-silk);
+  --art-accent: var(--dcc-illustration-gold);
+  --art-shadow: var(--dcc-illustration-lacquer);
 }
 .dcc-home-art[data-palette="jade"] {
-  --art-ink: var(--dcc-illustration-jade, #45aca6);
-  --art-light: var(--dcc-illustration-foam, #cae9e3);
-  --art-accent: var(--dcc-illustration-copper, #ecb269);
+  --art-ink: var(--dcc-illustration-jade);
+  --art-light: var(--dcc-illustration-foam);
+  --art-accent: var(--dcc-illustration-copper);
 }
 .dcc-home-art[data-palette="ochre"] {
-  --art-ink: var(--dcc-illustration-ochre, #da915b);
-  --art-light: var(--dcc-illustration-paper, #f4dec5);
-  --art-accent: var(--dcc-illustration-gold, #e6ad4d);
+  --art-ink: var(--dcc-illustration-ochre);
+  --art-light: var(--dcc-illustration-paper);
+  --art-accent: var(--dcc-illustration-gold);
 }
 .dcc-home-art > svg {
   display: block;
