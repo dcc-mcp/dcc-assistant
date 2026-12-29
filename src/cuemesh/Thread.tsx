@@ -171,6 +171,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
       disabled={disabled} removalDisabled={removalDisabled} /> : composerContent}
     onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
     onFiles={disabled ? undefined : composer ? context.add : onFiles}
+    onFilesUnavailable={composer ? context.unavailable : undefined}
     targets={targets} skills={skills} labels={{ ...labels, placeholder: onRunInput ? '补充要求（仅文字）…' : placeholder,
       briefPlaceholder: onRunInput ? '补充要求…' : outgoing ? '交接说明…' : '描述任务…',
       send: outgoing ? '投递交接给 ' + choiceLabel(outgoing) : labels.send,

@@ -99,5 +99,6 @@ test('component keyboard and paste paths match Desktop contracts', async () => {
   assert.match(code, /event\.type === 'pointerdown'.*focus/);
   assert.match(code, /addEventListener\('cancel', restore/);
   assert.match(code, /shouldCapturePaste\(event\.clipboardData\)/);
-  assert.match(code, /event\.stopPropagation\?\.\(\);\s*add\(pasted\)/);
+  assert.match(code, /event\.stopPropagation\?\.\(\);[\s\S]*add\(pasted\.files\)/);
+  assert.match(code, /generation !== pasteGeneration\.current[\s\S]*latestAdd\.current\(batch\.files\)/);
 });

@@ -9,6 +9,20 @@ The Personal Agent surface keeps its native Markdown actions and uses the same
 gallery, typography and preview interactions. Desktop mounts its native occlusion
 guard through `PreviewGuard`.
 
+## File transfers in editor panels
+
+Use `attachmentBatch` during a drop or a paste event. Ordinary files are
+available synchronously. For protected items the helper acquires file entries
+in the event turn and returns one ordered batch after the files resolve. It
+never enumerates directories. Set the drop zone's `owner` to the active draft
+or session identity and discard delayed paste results if that identity changes.
+Apply the current runtime limits before attaching the files.
+
+Keep text edits, keyboard selection and undo in the focused control. The linked
+frame delegates clipboard writes to its source origin for copy buttons. The
+frame cannot read the system clipboard in the background. If the host supplies
+only a file marker, show a retry action and keep machine paths out of the draft.
+
 ## Offline sync
 
 From a Desktop checkout with a local Assistant source snapshot selected for review, run

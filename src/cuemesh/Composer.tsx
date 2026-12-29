@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Cli
 import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
-  acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
+  acceptFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
   composerMenuKey, shouldCapturePaste, inspectionKind, inspectionLabels,
   attachmentLimits, maxReferences, maxTextPreview, prepareTurn,
   selectionError, textAccept, type ComposerSource, type TurnInspection, type TurnContext,
@@ -13,6 +13,7 @@ import {
 } from '../handoff.js';
 import { choiceLabel, hasExchanges, mentionOptions, type MentionOption } from '../mentions.js';
 import { optionScroll } from '../conversation/reading-layout.js';
+import { attachmentBatch, type AttachmentBatch } from '../conversation/attachment-files.js';
 import { composingKey } from '@auroraview/agent-ui/composer-targets';
 import { skillOptions } from '../skill-catalog.js';
 
@@ -60,13 +61,31 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
     setError(result.error);
   }
 
+  const pasteGeneration = useRef(0);
+  const latestAdd = useRef(add);
+  useLayoutEffect(() => { latestAdd.current = add; });
+  useLayoutEffect(() => () => { pasteGeneration.current++; }, [sessionId, sending, !!source]);
+
+  function unavailable() {
+    setError('部分文件无法读取，请将文件拖到对话中，或通过 + 重新选择。');
+  }
+
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (event.defaultPrevented || !shouldCapturePaste(event.clipboardData)) return;
-    const pasted = clipboardFiles(event.clipboardData);
-    if (!pasted.length) return;
+    if (event.defaultPrevented || !source || sending || !shouldCapturePaste(event.clipboardData)) return;
+    const pasted = attachmentBatch(event.clipboardData);
     event.preventDefault();
     event.stopPropagation?.();
-    add(pasted);
+    if (!(pasted instanceof Promise)) {
+      if (pasted.files.length) add(pasted.files);
+      if (pasted.unavailable) unavailable();
+      return;
+    }
+    const generation = pasteGeneration.current;
+    void pasted.then((batch: AttachmentBatch) => {
+      if (generation !== pasteGeneration.current || submitting.current || !current.current) return;
+      if (batch.files.length) latestAdd.current(batch.files);
+      if (batch.unavailable) unavailable();
+    });
   }
 
   function removeHandoff() {
@@ -146,7 +165,7 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
   }
 
   return {
-    add, onPaste, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
+    add, onPaste, unavailable, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
     choice, expired, delivery, removeHandoff,
     removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
     removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },

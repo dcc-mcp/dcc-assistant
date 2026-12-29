@@ -35,6 +35,7 @@ function DesktopFrame({binding, client}: {binding: WorkbenchBinding; client:Assi
   return <div className="dc-desktop-link" data-ready={status === 'ready'}>
     <iframe ref={frame} key={attempt} title="DCC Buddy · 专注助理" src={url.href}
       sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer"
+      allow="clipboard-write 'src'; clipboard-read 'none'"
       onLoad={() => setStatus(last => last === 'loading' ? 'checking' : last)}
       tabIndex={status === 'ready' ? 0 : -1} />
     {status !== 'ready' && <div role="status">

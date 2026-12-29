@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import {verifiedLink,workbenchUrl} from '../.test-build/workbench-link.js';
 import {FirstSession} from '../.test-build/first-session.js';
 
 const instanceId='4a56003c-529b-4c04-94e0-9e86f33949af';
 const binding={version:1,port:41230,hostPid:1752,instanceId,dccType:'maya',webSha256:'a'.repeat(64)};
+test('only the verified workbench origin can copy, without ambient clipboard reads', async () => {
+  const source = await readFile(new URL('../src/DesktopWorkbench.tsx', import.meta.url), 'utf8');
+  const iframe = source.match(/<iframe\b[^>]+/u)?.[0];
+  assert.match(iframe, /src=\{url\.href\}/);
+  assert.match(iframe, /allow="clipboard-write 'src'; clipboard-read 'none'"/);
+  assert.doesNotMatch(iframe, /allow-top-navigation|allow-popups|allow-downloads/);
+});
 test('linked workbench uses the same Desktop application without an authority in its URL',()=>{
   const hint=verifiedLink(binding,instanceId,'maya');
   assert.deepEqual(hint,binding);
