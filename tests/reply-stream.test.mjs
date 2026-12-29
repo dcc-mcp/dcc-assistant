@@ -27,6 +27,62 @@ async function start(t, bridge) {
   return {...handle, seen, stop, tick:async ms=>{ t.mock.timers.tick(ms); await flush(); }};
 }
 
+test('first offline reads recover promptly, back off at idle and never send', async t => {
+  let reads = 0, writes = 0;
+  const {client, tick, stop} = await start(t, {
+    async read() {
+      reads++;
+      if (reads === 8 || reads === 10) return current({pending:undefined});
+      if (reads % 2 === 0) return offline();
+      throw new Error('Desktop is starting');
+    },
+    async dispatch() { writes++; },
+  });
+  for (const delay of [120,240,480,960,1600,3000,3000]) {
+    const before = reads;
+    await tick(delay - 1);
+    assert.equal(reads, before);
+    await tick(1);
+    assert.equal(reads, before + 1);
+  }
+  assert.equal(client.getSnapshot().connected,true);
+  await tick(1600);
+  assert.equal(client.getSnapshot().connected,false);
+  await tick(120);
+  assert.equal(client.getSnapshot().connected,true);
+  assert.equal(writes,0);
+  stop();
+  await tick(5000);
+  assert.equal(reads,10);
+});
+
+test('hidden offline panels are quiet and rediscover on reveal without parallel reads', async t => {
+  const doc = Object.assign(new EventTarget(), {visibilityState:'hidden'});
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis,'document',previous);
+    else delete globalThis.document;
+  });
+  let reads = 0;
+  const {tick,stop} = await start(t, {
+    async read() { reads++; throw new Error('not running'); }, async dispatch() {},
+  });
+  const show = () => { doc.visibilityState='visible'; doc.dispatchEvent(new Event('visibilitychange')); };
+  await tick(30000);
+  assert.equal(reads,0);
+  show(); show(); await flush();
+  assert.equal(reads,1);
+  doc.visibilityState='hidden'; doc.dispatchEvent(new Event('visibilitychange'));
+  await tick(30000);
+  assert.equal(reads,1);
+  show(); await flush();
+  assert.equal(reads,2);
+  stop();
+  show(); await tick(30000);
+  assert.equal(reads,2);
+});
+
 test('streams the real cumulative text before final history, with one read for quiet ticks', async t => {
   let full = 0;
   const values = [{text:'蓝'}, {}, {text:'蓝色△'}, {text:'蓝色△。',refresh:true}];

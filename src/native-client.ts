@@ -124,6 +124,9 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   let timer: ReturnType<typeof setTimeout> | undefined;
   const progressAttempts = bridge.progressAttempts === true;
   const replies = new ReplyStream(progressAttempts);
+  const retryDelays = [120, 240, 480, 960, 1600, 3000];
+  let failedReads = 0;
+  const doc = globalThis.document;
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
     if (closed || sameData(next, snapshot)) return;
@@ -135,9 +138,19 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   const schedule = () => {
     clearTimeout(timer);
     if (closed || writing || !listeners.size) return;
-    const delay = replies.delay(snapshot, !!bridge.readProgress);
+    if (!snapshot.connected && doc?.visibilityState === 'hidden') return;
+    const delay = snapshot.connected ? replies.delay(snapshot, !!bridge.readProgress)
+      : retryDelays[Math.max(0, failedReads - 1)];
     timer = setTimeout(() => void refresh('progress'), delay);
   };
+  function visibilityChanged() {
+    if (closed || writing || snapshot.connected || !listeners.size) return;
+    clearTimeout(timer);
+    if (doc.visibilityState !== 'hidden') {
+      failedReads = 0;
+      void refresh();
+    }
+  }
   function refresh(mode: 'snapshot' | 'progress' | 'preflight' = 'snapshot'): Promise<void> {
     if (closed) return Promise.resolve();
     if (reading) return reading;
@@ -172,11 +185,13 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
         const value = await bridge.read();
         if (!closed && !retired) {
           const next = nativeView(client, surface, options.appearance, value);
+          failedReads = next.connected ? 0 : Math.min(failedReads + 1, retryDelays.length);
           replies.observe(snapshot, next);
           publish(next);
         }
       } catch {
         if (retired) return;
+        failedReads = Math.min(failedReads + 1, retryDelays.length);
         replies.reset();
         publish(offline());
       }
@@ -254,10 +269,16 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     subscribe(notify) {
       if (closed) return () => {};
       listeners.add(notify);
-      if (listeners.size === 1 && !writing) void refresh();
+      if (listeners.size === 1) {
+        doc?.addEventListener?.('visibilitychange', visibilityChanged);
+        if (!writing && (snapshot.connected || doc?.visibilityState !== 'hidden')) void refresh();
+      }
       return () => {
         listeners.delete(notify);
-        if (!listeners.size) clearTimeout(timer);
+        if (!listeners.size) {
+          clearTimeout(timer);
+          doc?.removeEventListener?.('visibilitychange', visibilityChanged);
+        }
       };
     },
     openSession: (id, sessionId) => dispatch(id, {type:'openSession', sessionId}),
@@ -399,6 +420,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     client,
     dispose() {
       closed = true;
+      doc?.removeEventListener?.('visibilitychange', visibilityChanged);
       interruptPreflight?.();
       abortRecorder();
       clearTimeout(timer);
