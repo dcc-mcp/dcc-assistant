@@ -6,6 +6,7 @@ import { act, createElement as h, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AttachmentDropHint, useAttachmentDropZone } from '../.test-build/conversation/AttachmentDropZone.js';
+import { attachmentBatch, maxTransferFiles } from '../.test-build/conversation/attachment-files.js';
 
 // Mount the real hook without a browser. The probe renders no DOM children.
 function mount(t) {
@@ -50,6 +51,67 @@ function mount(t) {
   }
   return { pane, child, sibling, doc, view, fire, update, batches, states, active: () => states.at(-1), unmount };
 }
+
+test('a transfer with protected files acquires entries synchronously and preserves native order', async () => {
+  const first = new File(['x'], '贴图.png'), second = new File(['txt'], '描述.txt');
+  let owner = true, handles = 0;
+  const pending = attachmentBatch({ files: [], types: ['Files'], items: [
+    { kind: 'file', getAsFile: () => null, getAsFileSystemHandle() {
+      handles++;
+      assert.ok(owner);
+      return Promise.resolve({ kind: 'file', getFile: async () => first });
+    } },
+    { kind: 'file', getAsFile: () => second, getAsFileSystemHandle: () => assert.fail('double read') },
+    { kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => ({
+      isDirectory: true, isFile: false, createReader: () => assert.fail('directory traversal'),
+    }) },
+    { kind: 'file', getAsFile() { throw Error('unavailable'); },
+      getAsFileSystemHandle: () => Promise.reject(Error('denied')) },
+  ] });
+  owner = false;
+  assert.equal(handles, 1);
+  assert.deepEqual(await pending, { files: [first, second], unavailable: 2 });
+  assert.deepEqual(attachmentBatch({ files: [], types: ['Files'] }), { files: [], unavailable: 1 });
+  assert.deepEqual(attachmentBatch({ files: [], types: ['text/plain'] }), { files: [], unavailable: 0 });
+});
+
+test('a large drag cannot request file handles past the protocol ceiling', async () => {
+  let opened = 0;
+  const fallback = { kind: 'file', getAsFile: () => null,
+    getAsFileSystemHandle: async () => {
+      opened++;
+      return { kind: 'file', getFile: () => new File(['x'], 'shot.png') };
+    } };
+  const batch = await attachmentBatch({ items: Array(maxTransferFiles + 80).fill(fallback) });
+  assert.equal(opened, maxTransferFiles);
+  assert.equal(batch.files.length, maxTransferFiles);
+  assert.equal(batch.unavailable, 80);
+});
+
+test('a late entry cannot jump to another draft, follow a new session or outlive the drop target', async t => {
+  const { fire, batches, update, unmount } = mount(t);
+  const file = new File(['test'], 'clip.mov');
+  let resolve, rejected = 0;
+  const drop = () => fire('drop', { types: ['Files'], items: [{
+    kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => ({
+      isFile: true, file(success) { resolve = success; }
+    }),
+  }] });
+  update({ owner: 'a', onUnavailable: () => rejected++ });
+  drop();
+  update({ owner: 'b' });
+  await act(async () => resolve(file));
+  assert.deepEqual(batches, []);
+  drop();
+  await act(async () => resolve(file));
+  assert.deepEqual(batches, [[file]]);
+  fire('drop', { types: ['Files'], files: [] });
+  assert.equal(rejected, 1);
+  drop();
+  unmount();
+  await act(async () => resolve(file));
+  assert.deepEqual(batches, [[file]]);
+});
 
 test('one ordered batch preserves same-name pictures and ordinary files without reading duplicate items', t => {
   const { fire, active, batches, states } = mount(t);

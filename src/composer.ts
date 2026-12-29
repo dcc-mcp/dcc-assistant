@@ -1,4 +1,5 @@
 import type { Session } from './client.js';
+import { maxTransferFiles } from './conversation/attachment-files.js';
 import { hasUnreadableDccSkills, normalizeDccSkills, type DccSkill } from './skill-catalog.js';
 import {
   expiredHandoff, findHandoff, handoffConflict, handoffIds, handoffTextError, hasHandoff,
@@ -58,7 +59,6 @@ export function referenceOption(item: Session) {
 // Desktop's embedded broker accepts one scoped Skill, not the full CueMesh run options.
 export const maxReferences = 8;
 const legacyAttachmentCount = 8;
-const maxTransferFiles = 12;
 const maxTransferBytes = 12 * 1024 * 1024;
 
 /** The runtime may reduce any native transport ceiling, including to zero. */

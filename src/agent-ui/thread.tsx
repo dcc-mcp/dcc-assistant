@@ -108,6 +108,7 @@ export interface AgentThreadProps {
   composerContent?: ReactNode;
   onPaste?: ComponentProps<typeof ComposerPrimitive.Input>['onPaste'];
   onFiles?: (files: File[]) => void;
+  onFilesUnavailable?: () => void;
   sendContent?: ReactNode;
   onSend: (content: string) => Promise<void>;
   /** An accepted supplement may clear only the unchanged draft. */
@@ -386,15 +387,17 @@ function useComposerLayout() {
 }
 
 export function AgentThread({
-  composerContent, composerActions, sendContent, onPaste, onFiles, onRunInput, homeActions, projectBar, modelPicker,
+  composerContent, composerActions, sendContent, onPaste, onFiles, onFilesUnavailable, onRunInput, homeActions, projectBar, modelPicker,
   mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const {thread, form, brief} = useComposerLayout();
   const dropping = useAttachmentDropZone(thread, {
+    owner: sessionId,
     enabled: inputEnabled && !pending && !!onFiles,
     onFiles: files => onFiles?.(files),
+    onUnavailable: onFilesUnavailable,
   });
   const placeholder = brief && text.briefPlaceholder ? text.briefPlaceholder : text.placeholder;
   const inputRef = useRef<HTMLTextAreaElement>(null);

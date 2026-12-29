@@ -1,15 +1,23 @@
 import { Paperclip } from 'lucide-react';
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { attachmentFiles, hasAttachmentFiles } from './attachment-files.js';
+import { attachmentBatch, attachmentFiles, hasAttachmentFiles, type AttachmentBatch } from './attachment-files.js';
 
 export { attachmentFiles };
 
 /** Bind one mounted conversation. The caller owns permissions, validation and queuing. */
 export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
-  enabled, onFiles,
-}: { enabled: boolean; onFiles: (files: File[]) => void }): boolean {
+  enabled, onFiles, owner, onUnavailable,
+}: {
+  enabled: boolean;
+  owner?: string | number;
+  onFiles: (files: File[]) => void;
+  onUnavailable?: () => void;
+}): boolean {
   const [active, setActive] = useState(false);
-  const deliver = useEffectEvent(onFiles);
+  const deliver = useEffectEvent(({ files, unavailable }: AttachmentBatch) => {
+    if (files.length) onFiles(files);
+    if (unavailable) onUnavailable?.();
+  });
   // A local drag can outlast a change of permissions or a running turn.
   const localDrag = useRef<DragEvent | null>(null);
 
@@ -36,7 +44,7 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
       const source = localDrag.current;
       if (event.type === 'drop') cancel();
       if (!data || (source && !source.defaultPrevented)) return;
-      if (!data.types?.includes('Files') && !hasAttachmentFiles(data)) return;
+      if (!hasAttachmentFiles(data)) return;
 
       // Never let an external file navigate the conversation, even while offline.
       event.preventDefault();
@@ -46,8 +54,12 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
       if (event.type === 'drop') {
         event.stopPropagation();
         if (!accept) return;
-        const files = attachmentFiles(data);
-        if (files.length) deliver(files);
+        const batch = attachmentBatch(data);
+        if (batch instanceof Promise) {
+          void batch.then(value => {
+            if (!controller.signal.aborted) deliver(value);
+          });
+        } else deliver(batch);
       } else if (!accept) {
         clear();
       } else if (event.type === 'dragenter' || !depth) {
@@ -75,7 +87,7 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
     doc.addEventListener('visibilitychange', cancel, capture);
     doc.defaultView?.addEventListener('blur', cancel, { signal: controller.signal });
     return () => controller.abort();
-  }, [ref, enabled]);
+  }, [ref, enabled, owner]);
 
   return enabled && active;
 }
