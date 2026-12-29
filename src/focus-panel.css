@@ -1,0 +1,278 @@
+/* AuroraView/desktop preview integration for the shared Desktop conversation.
+   The host supplies the palette, measured size and the reserved shortcuts. */
+.cm-workbench.dc-focus-workbench {
+  --dcc-canvas: var(--dc-canvas);
+  --dcc-card: var(--dc-field);
+  --dcc-secondary: var(--dc-muted);
+  --dcc-muted: var(--dc-muted);
+  --dcc-text: var(--dc-text);
+  --dcc-divider: var(--dc-rule-subtle);
+  --dcc-focus-border: var(--dc-focus);
+  --dcc-hover: var(--dc-inset);
+  --dcc-card-border: var(--dc-field-line);
+  --dcc-sidebar: var(--dc-canvas);
+  --dcc-composer-radius: 20px;
+}
+.dc-focus-workbench .dc-thread-heading > .cm-title-button,
+.dc-focus-workbench .cm-connection-status[data-online="true"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dc-focus-workbench .dc-panel-identity, .dc-focus-workbench .dcc-focus-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.dc-focus-workbench .dc-panel-identity { position: relative; gap: 6px; }
+.dc-focus-workbench .dc-panel-identity .dc-dialog-identity { min-width: 0; max-width: 100%; gap: 1px; }
+.dc-focus-workbench .dc-panel-identity .dc-dialog-avatar { flex: none; width: 24px; }
+.dc-focus-workbench .dc-panel-identity .dc-dialog-title { display: flex; max-width: 100%; }
+.dc-focus-workbench .dcc-focus-identity {
+  max-width: 100%;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 6px;
+  gap: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dc-focus-workbench .dc-focus-avatar, .dc-focus-workbench .dc-panel-identity .dc-assistant-portrait {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  flex: none;
+}
+.dc-focus-avatar svg { width: 100%; height: auto; }
+.dc-focus-workbench .dcc-focus-identity > svg { color: var(--dc-muted); flex: none; }
+.dc-focus-workbench .dcc-focus-identity[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.dc-focus-workbench .dcc-focus-identity .truncate,
+.dc-focus-workbench .dc-instance-chip > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dc-focus-workbench .dc-panel-identity-details {
+  display: grid;
+  gap: 6px;
+  position: absolute;
+  z-index: 12;
+  inset-inline-start: 0;
+  inset-block-start: calc(100% + 6px);
+  padding: 12px;
+  width: min(245px,calc(100vw - 64px));
+  max-height: min(220px,calc(var(--dc-workspace-height, 100vh) - 64px));
+  overflow: auto;
+  background: var(--dc-panel);
+  color: var(--dc-text);
+  border-radius: 12px;
+  border: 1px solid var(--dc-line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 10px 36px #0003;
+}
+.dc-focus-workbench .dc-panel-identity-details button {
+  color: var(--dc-text);
+  background: var(--dc-inset);
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.dc-focus-workbench .dc-panel-identity .cm-connection-status { font-size: 12px; color: var(--dc-muted); white-space: nowrap; }
+.dc-focus-workbench .dcc-chat-body,
+.dc-focus-workbench .dcc-transcript {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.dc-focus-workbench .dcc-transcript { position: relative; overflow: hidden; }
+.dc-focus-workbench .av-agent-thread.dcc-chat-pane { display: flex; flex-direction: column; overflow: hidden; }
+.dc-focus-workbench .dcc-chat-body > .dcc-transcript > .av-agent-viewport {
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden auto;
+}
+.dc-focus-workbench .av-agent-thread[data-creative-home] .dcc-chat-body {
+  padding: clamp(12px,3vh,32px) 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  align-items: center;
+}
+.dc-focus-workbench [data-creative-home] .dcc-transcript {
+  flex: none;
+  margin-block-start: auto;
+  overflow: visible;
+}
+.dc-focus-workbench [data-creative-home] .dcc-transcript > .av-agent-viewport {
+  flex: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+.cm-workbench.dc-focus-workbench [data-creative-home] .av-agent-messages {
+  display: block;
+  min-height: 0;
+  padding-block: 0 22px;
+}
+.dc-focus-workbench [data-creative-home] .av-agent-empty {
+  display: block;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.dc-focus-workbench [data-creative-home] .dcc-chat-body > :last-child { margin-block-end: auto; }
+.dc-focus-workbench [data-creative-home] .dcc-composer { overflow: visible; }
+.dc-focus-workbench .dcc-composer-box { position: relative; }
+.dc-focus-workbench .dc-bound-context {
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dc-focus-workbench .dc-instance-chip {
+  max-width: 52%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text);
+  background: var(--dc-inset);
+  border-radius: 16px;
+  line-height: 1.3;
+  padding: 5px 10px;
+}
+.dc-focus-workbench .dc-instance-chip > svg { flex: none; }
+.dc-focus-workbench .dc-instance-chip small { font-size: 11px; color: var(--dc-muted); font-variant-numeric: tabular-nums; }
+.dc-focus-workbench .dc-bound-context .av-agent-project { flex: 0 1 auto; min-width: 0; }
+.dc-focus-workbench .dc-bound-context .av-agent-project button { min-width: 0; }
+.dc-focus-workbench .dc-compose-form .dc-focus-composer .dc-composer-frame {
+  padding: 9px 12px 8px;
+  border-radius: var(--dcc-composer-radius);
+}
+.dc-focus-workbench .dc-compose-form .dc-focus-composer .dc-composer-frame textarea {
+  min-height: 40px;
+  padding: 4px 3px;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  border: none;
+  line-height: 1.55;
+}
+.dc-focus-workbench .av-agent-thread .dc-focus-composer .av-agent-controls {
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  overflow: visible;
+}
+.dc-focus-workbench .dc-panel-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  padding-inline: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  font-size: 12.5px;
+  font-weight: 550;
+  border-radius: 8px;
+  color: var(--dc-text);
+}
+.dc-focus-workbench .dc-panel-model > svg { flex: none; pointer-events: none; }
+.dc-focus-workbench .dc-panel-model select {
+  cursor: pointer;
+  min-width: 0;
+  width: auto;
+  max-width: 13em;
+  color: inherit;
+  background: transparent;
+  border: none;
+  text-overflow: ellipsis;
+  padding: 0;
+  appearance: none;
+  font: inherit;
+}
+.dc-panel-model select option { background: var(--dc-panel); color: var(--dc-text); }
+.dc-focus-workbench .dc-focus-composer .cm-composer-add > button:not(:first-child) { display: none; }
+.dc-focus-workbench .dc-focus-composer .cm-composer-add > button:first-child svg { width: 18px; height: 18px; }
+.dc-focus-workbench .dc-composer-content { display: flex; flex-direction: column; }
+.dc-focus-workbench .dcc-home-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--dc-reading-width);
+  padding: 6px var(--dc-reading-gutter) 0;
+  gap: 8px;
+}
+.dc-focus-workbench :is(.dcc-home-shortcuts,.dc-idea-list) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.dc-focus-workbench .dcc-home-shortcuts button,
+.dc-focus-workbench .dc-idea-list button {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 7px;
+  align-items: center;
+  justify-content: center;
+  color: var(--dc-muted);
+  border: none;
+  background: transparent;
+  white-space: nowrap;
+  font-size: 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  gap: 6px;
+}
+.dc-focus-workbench .dc-idea-list button { background: var(--dc-inset); }
+.dc-focus-workbench .dcc-home-shortcuts svg { flex: none; }
+.dc-focus-workbench .dcc-home-shortcuts .truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dc-focus-workbench :is(.dcc-home-shortcuts button,.dc-panel-model,.dcc-focus-identity):hover {
+  background: var(--dcc-hover);
+  color: var(--dc-text);
+}
+.dc-focus-workbench :is([data-measure="compact"],[data-measure="narrow"]) .dcc-home-shortcuts [data-home-shortcut] span,
+.dc-focus-workbench :is([data-measure="compact"],[data-measure="narrow"]) .dc-instance-chip small,
+.dc-focus-workbench [data-measure="narrow"] .dc-panel-model > svg,
+.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-instance-chip,
+.dc-focus-workbench [data-inline="true"] .dc-composer-pet,
+.dc-focus-workbench [data-short="true"] .dcc-home-art,
+.dc-focus-workbench [data-short="true"] .dc-composer-pet { display: none; }
+.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-bound-context { min-height: 0; padding-block: 0; gap: 4px; }
+.dc-focus-workbench [data-measure="compact"] .dcc-home-shortcuts button { min-width: 32px; }
+.dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts button { padding-inline: 4px; font-size: 12px; }
+.dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts [data-home-shortcut]:not([data-home-shortcut="inspect"]) span { display:none; }
+.dc-focus-workbench [data-short="true"] .dc-compose-form .dc-focus-composer .dc-composer-frame textarea { min-height: 26px; }
+.dc-focus-workbench [data-short="true"] .dcc-chat-body .av-agent-messages { padding-block: 0 6px; }
+.dc-focus-workbench [data-inline="true"] .dcc-chat-body { padding-block: 2px; }
+.dc-focus-workbench [data-inline="true"] .dcc-home-actions { padding-block: 0; }
+.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-composer-frame { padding: 4px; }
+.dc-focus-workbench [data-inline="true"] .dc-compose-form .dcc-composer-toolbar { margin-block-start:0; }
+.dc-focus-workbench [data-inline="true"] .dc-compose-form .dcc-composer-leading { flex: 0 1 auto; }
+@media (pointer:coarse) {
+  .dc-focus-workbench .dcc-home-shortcuts button { min-height: 44px; min-width: 40px; }
+  .dc-focus-workbench .dc-panel-model, .dc-focus-workbench .dcc-focus-identity { min-height: 44px; }
+}

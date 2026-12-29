@@ -1,6 +1,8 @@
 "use client";
 
-import { AgentComposerFooter } from "@auroraview/agent-ui/composer-controls";
+import { FocusChat } from '../conversation/FocusChat.js';
+import { FocusComposer, FocusToolbar } from '../conversation/FocusComposer.js';
+import { FocusArtPortrait } from '../conversation/FocusArtPortrait.js';
 
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { observeQtScale } from '../qt-display.js';
@@ -19,7 +21,7 @@ import { currentDetails, publicDetails, publicReply, projectTranscript, transcri
 import { AgentActivityList, CompositionBoundary, editsText, composerLayout, type ComposerBehavior } from "@auroraview/agent-ui";
 import { ConversationReply, ComposerHint } from '../conversation/Reply.js';
 import { displayedBlocks, type ActivityDisplay } from '../conversation/preferences.js';
-import { AssistantReplyFrame, ComposerFrame, UserBubble } from '../conversation/DialogFrame.js';
+import { AssistantReplyFrame, UserBubble } from '../conversation/DialogFrame.js';
 import { Gallery } from '../conversation/Gallery.js';
 import { publishedPictures, replyImagesFor, type Picture, type PublishedImage } from '../conversation/images.js';
 
@@ -115,6 +117,9 @@ export interface AgentThreadProps {
   targets?: AgentComposerTargets;
   skills?: AgentComposerSkills;
   emptyState?: ReactNode;
+  homeActions?: ReactNode;
+  projectBar?: ReactNode;
+  modelPicker?: ReactNode;
   assistantIdentity?: ReactNode;
   renderAssistantExtension?: (messageId: string) => ReactNode;
   formatTime?: (date: Date) => string;
@@ -326,7 +331,7 @@ function useComposerLayout() {
     if (!pane || !composer) return;
     const workspace = pane.closest<HTMLElement>('.av-agent-workspace');
     const editor = composer.querySelector('textarea');
-    const actions = composer.querySelector('.dc-composer-actions');
+    const actions = composer.querySelector('.dcc-composer-actions');
     const measure = () => {
       const bounds = pane.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
@@ -380,7 +385,7 @@ function useComposerLayout() {
 }
 
 export function AgentThread({
-  composerContent, composerActions, sendContent, onPaste, onDrop, onRunInput,
+  composerContent, composerActions, sendContent, onPaste, onDrop, onRunInput, homeActions, projectBar, modelPicker,
   mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
@@ -407,17 +412,9 @@ export function AgentThread({
     onCancel,
   });
 
-  return <Presentation.Provider value={{ mode, activityDisplay, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
-    <AssistantRuntimeProvider runtime={runtime}>
-    <ThreadPrimitive.Root className="av-agent-thread" ref={thread}>
-      <ThreadPrimitive.Viewport className="av-agent-viewport" aria-label={text.history} autoScroll>
-        <div className="av-agent-messages">
-          {!content.length && emptyState && <div className="av-agent-empty">{emptyState}</div>}
-          <ThreadPrimitive.Messages components={components} />
-          {status}
-        </div>
-      </ThreadPrimitive.Viewport>
-      <div className="av-agent-composer-wrap">
+  const home = !content.length && !!homeActions && !pending;
+  const composerSlot = (
+      <div className="av-agent-composer-wrap dcc-composer">
         <ThreadPrimitive.ScrollToBottom asChild>
           <button className="av-agent-secondary av-agent-latest" type="button" aria-label={text.latest} title={text.latest}>
             <ArrowDown size={17} aria-hidden />
@@ -445,35 +442,52 @@ export function AgentThread({
               event.preventDefault();
               if (inputEnabled) onDrop?.(event);
             }}>
-            <ComposerFrame disabled={!inputEnabled && !pending}
-              footer={<AgentComposerFooter
-                classes={{root:'dc-composer-bottom', controls:'dc-composer-toolbar', actions:'dc-composer-actions'}}
-                controls={<div className="av-agent-controls">
-                  {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
-                  {controls ?? <ComposerHint />}
-                </div>}>
+            <FocusComposer boxClassName="dc-composer-frame" disabled={!inputEnabled && !pending}
+              context={projectBar} layered={!!projectBar}
+              mascot={home && projectBar && <span className="dc-composer-pet" aria-hidden><FocusArtPortrait /></span>}>
+              <div className="dc-composer-content">
+                {(targets || skills || composerContent) && <div className="av-agent-context">
+                  {targets && <ComposerTarget {...targets} />}
+                  {skills && <ComposerSkillSelections {...skills} />}
+                  {composerContent}
+                </div>}
+                <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={placeholder}
+                  aria-description={text.placeholder} title={placeholder !== text.placeholder ? text.placeholder : undefined}
+                  maxLength={maxDraftChars}
+                  disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
+                {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
+                {skills && inputEnabled && !skills.disabled && <ComposerSkillMenu {...skills} />}
+              </div>
+              <FocusToolbar leading={<div className="av-agent-controls">
+                {targets && targets.showButton !== false && <ComposerTargetButton inputRef={inputRef} label={targets.label} disabled={!enabled} />}
+                {controls ?? <ComposerHint />}
+                {modelPicker}
+              </div>}>
                 {composerActions}
                 {pending
                 ? <ComposerPrimitive.Cancel className="av-agent-send" aria-label={text.stop} title={text.stop} disabled={!onCancel}>
                   <Square size={18} strokeWidth={1.5} fill="currentColor" aria-hidden />
                 </ComposerPrimitive.Cancel>
                 : <ThreadSend id={sendId} label={text.send} enabled={enabled} content={sendContent} />}
-              </AgentComposerFooter>}>
-              {(targets || skills || composerContent) && <div className="av-agent-context">
-                {targets && <ComposerTarget {...targets} />}
-                {skills && <ComposerSkillSelections {...skills} />}
-                {composerContent}
-              </div>}
-              <ThreadInput behavior={composerBehavior} ref={inputRef} id={inputId} aria-label={text.input} placeholder={placeholder}
-                aria-description={text.placeholder} title={placeholder !== text.placeholder ? text.placeholder : undefined}
-                maxLength={maxDraftChars}
-                disabled={!inputEnabled && !pending && !sessionId} readOnly={!inputEnabled && !pending && !!sessionId} autoComplete="off" addAttachmentOnPaste={false} onPaste={inputEnabled ? onPaste : undefined} />
-              {targets && inputEnabled && <ComposerTargetMenu {...targets} />}
-              {skills && inputEnabled && !skills.disabled && <ComposerSkillMenu {...skills} />}
-            </ComposerFrame>
+              </FocusToolbar>
+            </FocusComposer>
           </ComposerPrimitive.Root>
         </ComposerPrimitive.TriggerPopoverRoot>
       </div>
+  );
+
+  return <Presentation.Provider value={{ mode, activityDisplay, author: assistantIdentity, formatTime, renderAssistantExtension, labels: text, runBusy }}>
+    <AssistantRuntimeProvider runtime={runtime}>
+    <ThreadPrimitive.Root className="av-agent-thread dcc-chat-pane" data-creative-home={home || undefined} ref={thread}>
+      <FocusChat composer={composerSlot} shortcuts={home && homeActions}>
+        <ThreadPrimitive.Viewport className="av-agent-viewport dcc-chat-scroll" aria-label={text.history} autoScroll>
+          <div className="av-agent-messages">
+            {!content.length && emptyState && <div className="av-agent-empty">{emptyState}</div>}
+            <ThreadPrimitive.Messages components={components} />
+            {status}
+          </div>
+        </ThreadPrimitive.Viewport>
+      </FocusChat>
     </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   </Presentation.Provider>;

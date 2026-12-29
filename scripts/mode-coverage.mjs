@@ -238,7 +238,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
   await action('Return to disconnected conversation', () => chat.click()); await absent(search);
   await keyboardCycle('disconnected-chat', 'conversation');
 
-  await wide(); await page.goto(base + 'fixture.html'); await text('描述任务，开始对话').waitFor();
+  await wide(); await page.goto(base + 'fixture.html'); await text('今天想做什么？').waitFor();
   // The responsive layout exposes one new-chat action: the sidebar when history is visible.
   await absent(fresh); assert.ok(await historyNew.isEnabled());
   await capture('connected-idle-wide');
@@ -280,10 +280,12 @@ export async function coverModes({ page, cdp, base, report, save }) {
     await closeReading();
     assert.equal(await fontSize(), before);
     assert.equal(await input.inputValue(), 'Reading draft');
-    await button('引用会话').click();
+    await add.click();
+    await menu.getByRole('button', {name:/引用会话/}).click();
     await page.getByRole('group', { name: '引用会话', exact: true }).getByRole('button', { name: /Test session B/ }).click();
     await button('移除引用 Test session B').click();
-    await button('选择本轮 Skill').click();
+    await add.click();
+    await menu.getByRole('button', {name:/选择本轮 Skill/}).click();
     await button('Fixture skill').click();
     await button('移除 Fixture skill').click();
     for (const [label, name, mimeType, buffer] of [
@@ -429,7 +431,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
     assert.equal(await page.locator('.av-agent-diff-line').count(), 240);
     await capture('coding-diff-more-lines'); await load.click();
     assert.equal(await page.locator('.av-agent-diff-line').count(), 250); await absent(load);
-    await scenario('restore'); await text('描述任务，开始对话').waitFor();
+    await scenario('restore'); await text('今天想做什么？').waitFor();
   });
   for (const [kind, notice] of [['approval','Fixture host requires confirmation'],['error','Fixture host reported an error']]) {
     await scenario(kind);
@@ -456,7 +458,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
       await absent(stop); await absent(page.getByRole('alert')); await capture('coding-' + state);
     }
     await scenario('disconnected'); await text('未连接宿主 · 发送已停用').waitFor(); await absent(page.getByRole('alert')); await capture('coding-disconnected');
-    await scenario('restore'); await text('描述任务，开始对话').waitFor();
+    await scenario('restore'); await text('今天想做什么？').waitFor();
   });
   await action('Report dispatch rejection without exposing raw host error', async () => {
     await scenario('reject-next'); await input.fill('Fixture rejected'); await send.click(); await page.getByRole('alert').waitFor();

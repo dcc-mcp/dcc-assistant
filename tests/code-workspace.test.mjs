@@ -186,7 +186,7 @@ test('attempt-aware progress passes and verifies generation; legacy hosts keep t
   old.dispose();
 });
 
-test('the compact workspace controls render only in coding mode for a capable host', async () => {
+test('a capable host offers the project picker but only coding mode displays the selected workspace', async () => {
   // Node runs test files concurrently. Never load a stale or half-built portrait fixture.
   await build({
     configFile:false, logLevel:'error', base:'/assistant/', publicDir:false,
@@ -214,7 +214,9 @@ test('the compact workspace controls render only in coding mode for a capable ho
   assert.match(coding, /aria-label="移除工作区"/);
   assert.match(coding, /av-agent-project-label[^>]*>背包工程<\/span>/);
   storage.set('dcc-buddy:conversation-mode:v1', 'simple');
-  assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /av-agent-project/);
+  const simple = renderToStaticMarkup(createElement(Assistant, {client}));
+  assert.match(simple, /aria-label="选择项目"/);
+  assert.doesNotMatch(simple, /背包工程|更换工作区|移除工作区/);
   storage.set('dcc-buddy:conversation-mode:v1', 'coding');
   client.getSnapshot = () => snapshot({host:{id:'maya'}});
   assert.doesNotMatch(renderToStaticMarkup(createElement(Assistant, {client})), /av-agent-project/);

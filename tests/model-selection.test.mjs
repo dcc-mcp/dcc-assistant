@@ -99,7 +99,7 @@ test('the session model picker renders only for a capable host and disables whil
 
   assert.doesNotMatch(render(undefined), /当前会话模型/);
   const idle = render(menu);
-  assert.match(idle, /<label[^>]*>模型<\/label><select[^>]*aria-label="当前会话模型"/);
+  assert.match(idle, /<label class="dc-panel-model"[^>]*>[^]*?<select[^>]*aria-label="当前会话模型"[^]*?<\/select>[^]*?<\/label>/);
   assert.match(idle, /<option value="@default">运行时默认<\/option>/);
   assert.match(idle, /<option value="first" selected="">first<\/option>/);
   assert.match(idle, /<option value="second">second<\/option>/);

@@ -111,8 +111,8 @@ test('the compact composer has equal icon boxes, a named stop and an overridable
   assert.doesNotMatch(custom,/lucide-arrow-up/);
   const source=await readFile('src/agent-ui/thread.tsx','utf8');
   assert.match(source,/minRows=\{behavior\?\.minRows \?\? 1\} maxRows=\{behavior\?\.maxRows \?\? 7\}/);
-  assert.match(idle,/class="dc-composer-toolbar"/);
-  assert.match(active,/class="dc-composer-actions"/);
+  assert.match(idle,/class="dcc-composer-toolbar [^"]*" data-dcc-slot="toolbar"/);
+  assert.match(active,/class="dcc-composer-actions [^"]*"/);
 });
 
 test('a long appended Markdown tail keeps its complete code and final paragraph, and no private fence escapes',()=>{

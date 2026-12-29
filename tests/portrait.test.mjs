@@ -87,7 +87,7 @@ test('five native hosts share one dialog tree, including messages, context, acti
       messages:[{role:'user',id:'u',content:'问题'},{role:'assistant',id:'a',content:'正文'}],
       pending:{...live,text:'更新'}},{returnHostFocus:async()=>{}});
     for(const cls of ['dc-dialog-identity','dc-user-bubble','dc-assistant-reply','dc-composer-frame']){
-      assert.ok(html.includes('class="'+cls+'"'),id+' '+cls);
+      assert.ok(html.match(/class="[^"]+"/g).some(value => value.slice(7,-1).split(' ').includes(cls)),id+' '+cls);
     }
     assert.match(html,/data-profile="chick"/);
     assert.match(html,/data-state="mcp"/);
@@ -450,4 +450,27 @@ test('host-approved raster overrides every state, while avatar URLs and SVG are 
     assert.match(html, /data-profile="fold"/);
     assert.doesNotMatch(html, /example.invalid|PRIVATE|<img [^>]*src="(?:https:|file:)/);
   }
+});
+
+test('skin selector overrides stock focus artwork in both idle and pending states', () => {
+  for (const patch of [{}, {pending}]) {
+    const html = render({agent: {id: 'dcc-assistant', skin: 'fold'}, ...patch});
+    const header = html.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
+    assert.match(header, /data-profile="fold"/);
+    assert.doesNotMatch(header, /dc-focus-avatar/);
+  }
+  const stock = render({agent: {id: 'dcc-assistant'}});
+  const stockHeader = stock.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
+  assert.match(stockHeader, /dc-focus-avatar/);
+});
+
+test('reconnect snapshot rejected for auto-create shows session selection label', () => {
+  const html = render({
+    sessionId: undefined,
+    sessions: [],
+    canCreate: true,
+    previousSessionId: 'prior-session',
+  });
+  assert.match(html, /选择或新建会话/);
+  assert.doesNotMatch(html, /正在准备对话/);
 });
