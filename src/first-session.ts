@@ -13,9 +13,9 @@ const seen = new WeakSet<AssistantClient>();
 
 export class FirstSession {
   claim(client: AssistantClient | undefined, rendered: ViewState): boolean {
-    if (!client || seen.has(client) || !rendered.connected || !rendered.agent) return false;
+    if (!client || seen.has(client) || !rendered.connected || !rendered.agent || rendered.workbench) return false;
     const current = scoped(client, client.getSnapshot());
-    if (!current.connected || current.agent?.id !== rendered.agent.id ||
+    if (!current.connected || current.workbench || current.agent?.id !== rendered.agent.id ||
         current.instanceId !== rendered.instanceId) return false;
     if ([current, rendered].some(state => state.sessionId || state.previousSessionId ||
         state.sessions.length || state.messages.length || state.pending || state.outcome || state.notice)) {

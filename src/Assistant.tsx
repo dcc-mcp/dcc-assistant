@@ -1,5 +1,5 @@
 import { SessionDrafts, type DraftOwner } from './session-drafts.js';
-import { AgentProjectPicker } from '@auroraview/agent-ui/composer-controls';
+import { FocusProjectPicker } from './conversation/FocusProjectPicker.js';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CodeXml, Moon, Sun, Plus, Monitor, Cpu, ChevronDown } from 'lucide-react';
@@ -179,9 +179,8 @@ export function Assistant({client, motionPreference}: {
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   const workspace = view.workspace?.supported ? view.workspace : undefined;
   const workspaceControls = session && workspace && (client?.chooseWorkspace || client?.clearWorkspace)
-    ? <AgentProjectPicker selectedName={mode === 'coding' ? workspace.selected?.label : undefined} disabled={locked}
-        labels={{choose:'选择项目', change:'更换工作区', clear:'移除工作区'}}
-        onChoose={client?.chooseWorkspace && (() => {
+    ? <FocusProjectPicker selected={mode === 'coding' ? workspace.selected : undefined} disabled={locked}
+        onBrowse={client?.chooseWorkspace && (() => {
           const previousMode = mode;
           const previousWorkspaceId = workspace.selected?.id;
           const expectedInstance = view.instanceId;
@@ -203,8 +202,8 @@ export function Assistant({client, motionPreference}: {
   const projectBar = session && <div className="dcc-context-row dc-bound-context">
     <span className="dc-instance-chip" title={view.instanceId}>
       <Monitor size={15} aria-hidden />
-      <span className="dc-bound-host" title={targetName}>{targetName}{embedded ? ' · ' : ''}</span>
-      {embedded && <small>{view.instanceId.slice(0, 8)}</small>}
+      <span className="dc-bound-host" title={targetName}>{targetName}</span>
+      {embedded && <small>· {view.instanceId.slice(0, 8)}</small>}
     </span>
     {workspaceControls}
   </div>;

@@ -2,7 +2,7 @@ import type { AssistantClient } from './client.js';
 import { createHostClient, type HostMountOptions, type HostTransport } from './native-client.js';
 import { bindQtDisplay } from './qt-display.js';
 
-type Render = (container: Element, client?: AssistantClient) => () => void;
+type Render = (container: Element, client?: AssistantClient, native?: boolean) => () => void;
 
 // Rollup can invoke the factory once per entry. Keep ownership in their shared module.
 const owners = new WeakMap<Element, () => void>();
@@ -14,7 +14,7 @@ export function assistantMounts(render: Render) {
     if (previous && !client) return () => {};
     previous?.();
     let unmount: () => void;
-    try { unmount = render(container, client); }
+    try { unmount = render(container, client, !!dispose); }
     catch (error) { dispose?.(); throw error; }
     const close = () => {
       if (owners.get(container) !== close) return;

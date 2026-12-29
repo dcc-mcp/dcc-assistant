@@ -65,8 +65,8 @@ function SupplementButton({disabled}: {disabled: boolean}) {
 export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, modelPicker, voice, memory, onRunInput, inputBusy,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
   emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior,
-  composerContent, onPaste, onDrop, sendContent }:
-  Pick<AgentThreadProps, 'composerContent' | 'onPaste' | 'onDrop' | 'sendContent'> & {
+  composerContent, onPaste, onFiles, sendContent }:
+  Pick<AgentThreadProps, 'composerContent' | 'onPaste' | 'onFiles' | 'sendContent'> & {
   composerBehavior?: ComposerBehavior;
   mode: ConversationMode;
   activityDisplay?: AgentThreadProps['activityDisplay'];
@@ -170,7 +170,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
     composerContent={composer || issue ? <ComposerSelections source={composer} draft={context}
       disabled={disabled} removalDisabled={removalDisabled} /> : composerContent}
     onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
-    onDrop={disabled ? undefined : composer ? context.onDrop : onDrop}
+    onFiles={disabled ? undefined : composer ? context.add : onFiles}
     targets={targets} skills={skills} labels={{ ...labels, placeholder: onRunInput ? '补充要求（仅文字）…' : placeholder,
       briefPlaceholder: onRunInput ? '补充要求…' : outgoing ? '交接说明…' : '描述任务…',
       send: outgoing ? '投递交接给 ' + choiceLabel(outgoing) : labels.send,

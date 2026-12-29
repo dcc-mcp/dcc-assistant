@@ -1,5 +1,29 @@
 /* AuroraView/desktop preview integration for the shared Desktop conversation.
    The host supplies the palette, measured size and the reserved shortcuts. */
+.dc-desktop-panel, .dc-linked-frame, .dc-desktop-link, .dc-desktop-link iframe {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+.dc-desktop-panel, .dc-desktop-link { position: relative; }
+.dc-desktop-link iframe { display: block; }
+.dc-desktop-link[data-ready="false"] iframe { visibility: hidden; pointer-events: none; }
+.dc-desktop-link > [role=status], .dc-link-offline {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
+}
+.dc-desktop-link button { border: 1px solid currentColor; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .cm-workbench.dc-focus-workbench {
   --dcc-canvas: var(--dc-canvas);
   --dcc-card: var(--dc-field);
@@ -98,7 +122,20 @@
   width: 100%;
 }
 .dc-focus-workbench .dcc-transcript { position: relative; overflow: hidden; }
-.dc-focus-workbench .av-agent-thread.dcc-chat-pane { display: flex; flex-direction: column; overflow: hidden; }
+.dc-focus-workbench .av-agent-thread.dcc-chat-pane {
+  position: relative;
+  container: dcc-chat / inline-size;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dc-focus-workbench .dc-attachment-quota {
+  display: block;
+  padding: 5px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dc-muted);
+}
 .dc-focus-workbench .dcc-chat-body > .dcc-transcript > .av-agent-viewport {
   width: 100%;
   min-height: 0;
@@ -265,6 +302,9 @@
 .dc-focus-workbench [data-measure="compact"] .dcc-home-shortcuts button { min-width: 32px; }
 .dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts button { padding-inline: 4px; font-size: 12px; }
 .dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts [data-home-shortcut]:not([data-home-shortcut="inspect"]) span { display:none; }
+@container dcc-chat (min-width: 436px) {
+  .dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts [data-home-shortcut]:not([data-home-shortcut="inspect"]) span { display: inline; }
+}
 .dc-focus-workbench [data-short="true"] .dc-compose-form .dc-focus-composer .dc-composer-frame textarea { min-height: 26px; }
 .dc-focus-workbench [data-short="true"] .dcc-chat-body .av-agent-messages { padding-block: 0 6px; }
 .dc-focus-workbench [data-inline="true"] .dcc-chat-body { padding-block: 2px; }

@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { act, createElement as h, StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AttachmentDropHint, useAttachmentDropZone } from '../.test-build/conversation/AttachmentDropZone.js';
+
+// Mount the real hook without a browser. The probe renders no DOM children.
+function mount(t) {
+  const view = Object.assign(new EventTarget(), { HTMLIFrameElement: class {} });
+  const doc = Object.assign(new EventTarget(), { nodeType: 9, defaultView: view });
+  const element = () => Object.assign(new EventTarget(), {
+    ownerDocument: doc, nodeType: 1, nodeName: 'DIV', tagName: 'DIV',
+  });
+  const pane = element(), child = element(), sibling = element();
+  pane.contains = target => target === pane || target === child;
+  pane.closest = () => null;
+  const ref = { current: pane };
+  const batches = [];
+  const options = { enabled: true, onFiles: files => batches.push(files) };
+  const states = [];
+  function Probe() {
+    states.push(useAttachmentDropZone(ref, options));
+    return null;
+  }
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousAct = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  globalThis.window = view;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(element());
+  function update(patch) {
+    Object.assign(options, patch);
+    act(() => root.render(h(StrictMode, null, h(Probe))));
+  }
+  const unmount = () => act(() => root.render(null));
+  t.after(() => {
+    act(() => root.unmount());
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else delete globalThis.window;
+    if (previousAct) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previousAct);
+    else delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  });
+  update();
+  function fire(type, dataTransfer = { types: ['Files'] }, target = pane, extra = {}) {
+    const event = Object.assign(new Event(type, { cancelable: true }), { dataTransfer }, extra);
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  }
+  return { pane, child, sibling, doc, view, fire, update, batches, states, active: () => states.at(-1), unmount };
+}
+
+test('one ordered batch preserves same-name pictures and ordinary files without reading duplicate items', t => {
+  const { fire, active, batches, states } = mount(t);
+  assert.equal(active(), false);
+  const enter = fire('dragenter');
+  assert.ok(enter.defaultPrevented);
+  assert.equal(enter.dataTransfer.dropEffect, 'copy');
+  assert.equal(active(), true);
+  const renders = states.length;
+  for (let i = 0; i < 20; i++) assert.ok(fire('dragover').defaultPrevented);
+  assert.equal(states.length, renders);
+  const files = [new File(['a'], 'shot.png'), new File(['b'], 'shot.png'), new File(['c'], 'asset.bin')];
+  const drop = fire('drop', { files, items: [{ kind: 'file', getAsFile: () => assert.fail('duplicate') }] });
+  assert.ok(drop.defaultPrevented);
+  assert.ok(drop.cancelBubble, 'do not also deliver the batch to a nested editor');
+  assert.equal(active(), false);
+  assert.equal(batches.length, 1);
+  assert.notEqual(batches[0], files);
+  assert.equal(batches[0].length, files.length);
+  files.forEach((file, i) => assert.equal(batches[0][i], file));
+});
+
+test('protected items are read only on drop, with the latest callback and no size or type filter', t => {
+  const { fire, active, batches, update } = mount(t);
+  const file = new File([], '未知类型');
+  let reads = 0;
+  const data = { files: [], items: [
+    { kind: 'string', getAsFile: () => assert.fail('text') },
+    { kind: 'file', getAsFile: () => null },
+    { kind: 'file', getAsFile: () => { reads++; return file; } },
+  ] };
+  assert.equal(fire('dragover', data).dataTransfer.dropEffect, 'copy');
+  assert.equal(reads, 0);
+  const latest = [];
+  update({ onFiles: files => latest.push(...files) });
+  assert.ok(active());
+  fire('drop', data);
+  assert.deepEqual(latest, [file]);
+  assert.equal(reads, 1);
+  assert.ok(fire('drop', { types: ['Files'], files: [] }).defaultPrevented);
+  assert.equal(latest.length, 1);
+  assert.deepEqual(batches, []);
+});
+
+test('nested entry does not flicker, including leaves with no data or related target', t => {
+  const { fire, child, sibling, active, states } = mount(t);
+  fire('dragenter');
+  const renders = states.length;
+  fire('dragenter');
+  fire('dragleave', null);
+  fire('dragleave', null, undefined, { relatedTarget: child });
+  assert.equal(states.length, renders);
+  assert.ok(active());
+  fire('dragleave', null);
+  assert.equal(active(), false);
+  fire('dragenter');
+  fire('dragenter');
+  fire('dragleave', null, undefined, { relatedTarget: sibling });
+  assert.equal(active(), false);
+});
+
+test('busy or disconnected panes prevent navigation and reject files, including a mid-drag change', t => {
+  const { fire, active, update, batches } = mount(t);
+  fire('dragenter');
+  update({ enabled: false });
+  assert.equal(active(), false);
+  for (const type of ['dragenter', 'dragover', 'drop']) {
+    const event = fire(type, { items: [{ kind: 'file', getAsFile: () => assert.fail('disabled') }] });
+    assert.ok(event.defaultPrevented);
+    assert.equal(event.dataTransfer.dropEffect, 'none');
+    assert.equal(active(), false);
+  }
+  update({ enabled: true });
+  assert.equal(active(), false);
+  fire('drop', { files: [new File(['new'], 'ok.txt')] });
+  assert.equal(batches.length, 1);
+});
+
+test('cancel, blur, hiding, an outside drop and unmount all release drag state', t => {
+  const { fire, pane, doc, view, active, unmount, batches } = mount(t);
+  for (const [type, target] of [['keydown', doc], ['dragend', doc], ['blur', view],
+    ['visibilitychange', doc], ['drop', doc]]) {
+    fire('dragenter');
+    fire('dragenter');
+    assert.ok(active());
+    assert.equal(fire(type, undefined, target, { key: 'Escape' }).defaultPrevented, false);
+    assert.equal(active(), false, type);
+  }
+  fire('dragenter');
+  unmount();
+  for (const [target, type] of [[pane, 'drop'], [doc, 'dragstart'], [doc, 'keydown'], [view, 'blur']]) {
+    assert.equal(getEventListeners(target, type).length, 0, type);
+  }
+  assert.equal(fire('drop', { files: [new File([], 'ignored')] }).defaultPrevented, false);
+  assert.deepEqual(batches, []);
+});
+
+test('text, layout, local review drags, preview dialogs and sibling panels never add files', t => {
+  const { fire, doc, pane, child, sibling, active, batches, update } = mount(t);
+  const files = { types: ['Files'], files: [new File([], 'image.png')] };
+  for (const types of [['text/plain'], ['text/uri-list'], ['application/x-panel']]) {
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      assert.equal(fire(type, { types }).defaultPrevented, false);
+    }
+  }
+  assert.equal(fire('drop', files, sibling).defaultPrevented, false);
+  fire('dragstart', files, doc);
+  assert.equal(fire('dragover', files).defaultPrevented, false);
+  update({ enabled: false });
+  update({ enabled: true });
+  assert.equal(fire('drop', files).defaultPrevented, false);
+  fire('dragend', files, doc);
+  pane.closest = () => child;
+  assert.equal(fire('dragover', files).dataTransfer.dropEffect, 'none');
+  assert.ok(fire('drop', files).defaultPrevented);
+  assert.equal(active(), false);
+  assert.deepEqual(batches, []);
+  pane.closest = () => null;
+  fire('drop', files);
+  assert.equal(batches.length, 1);
+});
+
+test('the hint is a non-interactive status inside the pane, with no inactive markup', async () => {
+  assert.equal(renderToStaticMarkup(h(AttachmentDropHint, { active: false })), '');
+  const hint = renderToStaticMarkup(h(AttachmentDropHint, { active: true }));
+  assert.match(hint, /role="status"/);
+  assert.match(hint, /松开以添加图片或文件/);
+  const css = await readFile(new URL('../src/conversation/attachment-drop.css', import.meta.url), 'utf8');
+  assert.match(css, /\.dc-attachment-drop\s*\{[^}]*position:\s*absolute[^}]*pointer-events:\s*none/);
+  assert.doesNotMatch(css, /position:\s*fixed|animation:|@import|url\(/);
+});

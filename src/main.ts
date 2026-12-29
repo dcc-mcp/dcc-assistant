@@ -12,6 +12,8 @@ import './reading.css';
 import './conversation/typography.css';
 import './conversation/focus-welcome.css';
 import './conversation/focus-composer.css';
+import './conversation/focus-project.css';
+import './conversation/attachment-drop.css';
 import './focus-panel.css';
 import { mountAssistant } from './host.js';
 mountAssistant(document.getElementById('root')!);

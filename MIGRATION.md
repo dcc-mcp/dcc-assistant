@@ -13,6 +13,25 @@ Source baseline: [`dcc-mcp/dcc-mcp-desktop@a3c805ac4a601290f7b4b139649f580af0e06
 
 ## Adoption gates
 
+In 0.1.8 a native grant with no open session can advertise the Desktop personal
+workbench. The verified launcher owns the grant and validates the local listener,
+the archive digest and the exact application, PID and instance UUID. The frame
+URL contains only routing information. The workbench uses its own same-origin
+client for chat, projects, cross-client references, stage shortcuts and history.
+It never receives a bearer token. A missing hint keeps the existing portable
+client. A pending linked connection cannot create a second portable session.
+
+The optional native channel has two user-facing operations. A real activation
+can open the local folder chooser or start dictation in an available language.
+Only the exact frame can receive the explicitly chosen directory or control
+that recording. No caller-supplied path, audio stream, command, grant or prior
+session ID is accepted. A lost binding tears down the frame. No writes are
+replayed. Unsent data in a frame lost during a restart is not transferred.
+
+Drop, file selection and paste share the same ordered attachment queue. Hosts
+advertise their limits and revalidate the batch before upload. An older host
+without the multiple-image contract retains its single-reference limit.
+
 The 0.1.7 entry renders the shared focus view from the first authenticated empty grant. It creates one empty session when creation is supported, without sending a message, selecting a project or performing a scene operation. An interrupted session keeps the explicit recovery path. A project choice activates Code mode. Only the owning native client can choose a directory, change the bound model, submit a turn or dispatch a tool. The same surface can be served by Desktop or its standalone service and cached after the SDK verifies the release. Neither case requires a WebView route into Desktop management.
 
 - Compare the packaged build with the existing Desktop chat surface and bind an explicitly scoped broker; exercise real sessions, reconnects, approvals and permissions before switching any production route.
