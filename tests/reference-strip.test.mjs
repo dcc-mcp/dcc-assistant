@@ -38,6 +38,35 @@ test('a local image link can select an approved image only in the same reply',()
   assert.equal(render(h(Gallery,{pictures:[],viewed:true})), '');
   assert.doesNotMatch(render(h(ReplyPictures.Provider,{value:[]},h(Markdown,{content:link.text}))),/aria-haspopup/);
 });
+test('Markdown shows object names without turning a reply into a navigation or host action',()=>{
+  const html = paint([{kind:'text', text:[
+    '[**主灯**](dcc://studio/select/%7Clights%7CKey)',
+    '[dcc://studio/select/Other](dcc://studio/select/Cube)',
+    '<dcc://studio/select/%7Cgroup%7Casset%3ACube?scene=PRIVATE>',
+    '[](dcc://studio/focus/%E7%81%AF)',
+    '<dcc://studio/node/相机>',
+    '[blocked](dcc://studio/exec/PRIVATE)',
+    '[web](https://example.invalid/) [file](file:///PRIVATE)',
+  ].join(' ')}]);
+  assert.match(html, /<strong>主灯<\/strong>/);
+  assert.match(html, /<bdi>dcc:\/\/studio\/select\/Other<\/bdi>/);
+  assert.match(html, />asset:Cube</);
+  assert.match(html, />灯</);
+  assert.match(html, />相机</);
+  assert.match(html, /blocked/);
+  assert.doesNotMatch(html, /<a |<button|href=|PRIVATE|example\.invalid/);
+  assert.doesNotMatch(html, /dcc:\/\/studio\/select\/Cube|dcc:\/\/studio\/focus|dcc:\/\/studio\/node|dcc:\/\/studio\/exec/);
+  const code = paint([{kind:'text',text:'`dcc://studio/select/Cube`'}]);
+  assert.match(code, /<code>dcc:\/\/studio\/select\/Cube<\/code>/);
+});
+
+test('panoramas fit the available strip width while the row stays scrollable',async()=>{
+  const css=await readFile('src/conversation/transcript.css','utf8');
+  assert.match(css,/\.dc-gallery\[data-viewed\] \.dc-item\s*\{[^}]*max-width:\s*100%/);
+  assert.match(css,/\.dc-gallery\[data-viewed\] \.dc-thumb\s*\{[^}]*max-width:\s*100%/);
+  assert.match(css,/\.dc-gallery\[data-viewed\] \.dc-thumb img\s*\{[^}]*object-fit:\s*contain/);
+});
+
 test('the strip stays scrollable and inline code wraps independently of fenced blocks',async()=>{
   const css=await readFile('src/conversation/transcript.css','utf8');
   assert.match(css,/flex-flow: row nowrap/);

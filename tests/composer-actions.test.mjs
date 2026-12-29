@@ -70,6 +70,20 @@ test('only file or image clipboard content is intercepted', () => {
   assert.equal(shouldCapturePaste(null), false);
 });
 
+test('paste detection does not consume one-shot clipboard files before extraction', () => {
+  const shot = new File(['shot'], 'image.png', {type:'image/png'});
+  const note = new File(['note'], 'note.txt', {type:'text/plain'});
+  let reads = 0;
+  const data = {files:[], items:[{kind:'string'},
+    {kind:'file', getAsFile:() => ++reads === 1 ? shot : null},
+    {kind:'file', getAsFile:() => note}]};
+  assert.equal(shouldCapturePaste(data), true);
+  assert.equal(reads, 0);
+  assert.deepEqual(clipboardFiles(data), [shot, note]);
+  assert.equal(reads, 1);
+  assert.deepEqual(clipboardFiles(null), []);
+});
+
 test('add menu exposes each reachable row as a real button and finishes on selection', () => {
   const markup = renderToStaticMarkup(createElement(ComposerPicker, {
     menu:'skills', source, draft, disabled:false, finish:() => {},

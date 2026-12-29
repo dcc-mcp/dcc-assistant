@@ -94,6 +94,21 @@ test('protected items are read only on drop, with the latest callback and no siz
   assert.deepEqual(batches, []);
 });
 
+test('a simulated drop keeps the remaining files when one transfer item is unavailable', t => {
+  const { fire, batches } = mount(t);
+  const a = new File(['a'], 'same.txt'), b = new File(['b'], 'same.txt');
+  const items = [
+    {kind:'file', getAsFile:() => a},
+    {kind:'file', getAsFile:() => { throw new DOMException('Unavailable', 'NotReadableError'); }},
+    {kind:'file', getAsFile:() => b},
+  ];
+  fire('drop', {files:[], items});
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.equal(batches[0][0], a);
+  assert.equal(batches[0][1], b);
+});
+
 test('nested entry does not flicker, including leaves with no data or related target', t => {
   const { fire, child, sibling, active, states } = mount(t);
   fire('dragenter');
