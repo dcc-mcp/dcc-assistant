@@ -61,8 +61,8 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (event.defaultPrevented || !shouldCapturePaste(event.clipboardData)) return;
     const pasted = clipboardFiles(event.clipboardData);
-    if (!shouldCapturePaste(event.clipboardData)) return;
     if (!pasted.length) return;
     event.preventDefault();
     event.stopPropagation?.();

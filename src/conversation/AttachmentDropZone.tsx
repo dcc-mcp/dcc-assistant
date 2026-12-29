@@ -1,21 +1,8 @@
-// File extraction adapted from Desktop HybridComposer, Copyright (c) 2026 Long Hao, MIT.
 import { Paperclip } from 'lucide-react';
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { attachmentFiles, hasAttachmentFiles } from './attachment-files.js';
 
-/** Read once during drop or paste. The two lists often represent the same files. */
-export function attachmentFiles(data: DataTransfer): File[] {
-  if (data.files?.length) return Array.from(data.files);
-  return Array.from(data.items ?? [])
-    .filter(item => item.kind === 'file')
-    .map(item => item.getAsFile())
-    .filter((file): file is File => file !== null);
-}
-
-function hasFiles(data: DataTransfer) {
-  // The file list is protected until drop in most WebViews.
-  return data.types?.includes('Files') || !!data.files?.length ||
-    Array.from(data.items ?? []).some(item => item.kind === 'file');
-}
+export { attachmentFiles };
 
 /** Bind one mounted conversation. The caller owns permissions, validation and queuing. */
 export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
@@ -48,7 +35,8 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
       const data = event.dataTransfer;
       const source = localDrag.current;
       if (event.type === 'drop') cancel();
-      if (!data || (source && !source.defaultPrevented) || !hasFiles(data)) return;
+      if (!data || (source && !source.defaultPrevented)) return;
+      if (!data.types?.includes('Files') && !hasAttachmentFiles(data)) return;
 
       // Never let an external file navigate the conversation, even while offline.
       event.preventDefault();

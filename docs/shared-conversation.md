@@ -43,7 +43,10 @@ scopes the same rules to its own root. No component imports the frame CSS at run
 Keep a single form owner. The frame's disabled flag only styles the shell. Keep
 capability tests, submit and cancel handlers, menu ownership, paste, drop and IME
 guards in the existing editor. AgentThread and CueMeshThread accept optional
-`composerContent`, `controls`, `sendContent`, `onPaste` and `onDrop` slots.
+`composerContent`, `controls`, `sendContent`, `onPaste` and `onFiles` slots.
+File drops deliver one ordered batch. Clipboard items are read only during
+paste, and plain text stays in the editor. Simulated transfer tests cover
+the component contract only. Native drag and clipboard delivery require host testing.
 The workbench accepts `composer`, `composerToolbar`, `composerActions` and
 `composerDisabled`. A supplied ComposerFrame passes through unchanged.
 
@@ -73,6 +76,9 @@ arrow keys expose overflow. `images` returns work at its original aspect ratio.
 An inline link such as `[Front view](#image-3)` opens the third public image in
 the same projected reply. An unknown fragment stays inert, including when no
 images survive validation. These references do not read from the filesystem.
+The portable Markdown view preserves explicit object labels and uses the
+decoded object name for unlabeled `dcc://` references. Object names are
+display-only. The linked Desktop workbench owns selection.
 A user attachment alone cannot create an inspection receipt or start a tool.
 
 ## Images

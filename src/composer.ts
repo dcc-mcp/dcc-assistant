@@ -201,14 +201,7 @@ export async function encodeAttachment(file: File): Promise<TurnAttachment> {
   return {name: file.name, mimeType: file.type, encoding: 'base64', data: btoa(binary)};
 }
 
-export function clipboardFiles(data: DataTransfer): File[] {
-  // Some embedded Chromium hosts expose clipboard screenshots only through items.
-  if (data.files?.length) return Array.from(data.files);
-  return Array.from(data.items ?? []).flatMap(item => {
-    const file = item.kind === 'file' && item.getAsFile();
-    return file ? [file] : [];
-  });
-}
+export { attachmentFiles as clipboardFiles, hasAttachmentFiles as shouldCapturePaste } from './conversation/attachment-files.js';
 
 export type ComposerKeyAction =
   | {kind: 'none'}
@@ -236,13 +229,6 @@ export function composerMenuKey(key: string, open: boolean, composing = false): 
   if (key === '@') return {kind: 'open', menu: 'references'};
   if (key === '$') return {kind: 'open', menu: 'skills'};
   return {kind: 'none'};
-}
-
-/** Only file/image pastes are intercepted. Plain text stays in the native textarea. */
-export function shouldCapturePaste(data: DataTransfer | null | undefined): boolean {
-  if (!data) return false;
-  return clipboardFiles(data).length > 0 ||
-    Array.from(data.items ?? []).some(item => item.kind === 'file');
 }
 
 export interface ComposerSelection extends HandoffIds {
