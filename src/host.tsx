@@ -174,9 +174,9 @@ export {
   applyThemeInstant,
 } from './viewport-input.js';
 export type { DccRemoteInputEvent, ViewportRectLike } from './viewport-input.js';
-export const { mountAssistant, mountHostAssistant } = assistantMounts((container, client, native) => {
+export const { mountAssistant, mountHostAssistant } = assistantMounts((container, client, native, linked) => {
   const root = createRoot(container);
-  root.render(native && client ? <DesktopWorkbench client={client} /> : <Assistant client={client} />);
+  root.render(native && client ? <DesktopWorkbench client={client} linked={linked} /> : <Assistant client={client} />);
   return () => root.unmount();
 });
 

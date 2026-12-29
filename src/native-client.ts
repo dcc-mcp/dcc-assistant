@@ -37,6 +37,8 @@ export interface HostTransport {
   clearWorkspace?(sessionId: string, workspaceId: string): Promise<void>;
 }
 export interface HostMountOptions {
+  /** A thin native kit waits for Desktop instead of showing a temporary standalone chat. */
+  linked?: boolean;
   /** Immutable application identity supplied by the verified native document bootstrap. */
   surface: string;
   appearance?: HostAppearance;
@@ -121,9 +123,14 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     }
   };
   let reading: Promise<void> | undefined;
+  let readingMode: 'snapshot' | 'progress' | 'preflight' | undefined;
+  let queuedSnapshot = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const progressAttempts = bridge.progressAttempts === true;
   const replies = new ReplyStream(progressAttempts);
+  const retryDelays = [120, 240, 480, 960, 1600, 3000];
+  let failedReads = 0;
+  const doc = globalThis.document;
   const listeners = new Set<() => void>();
   const publish = (next: ViewState) => {
     if (closed || sameData(next, snapshot)) return;
@@ -135,12 +142,31 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   const schedule = () => {
     clearTimeout(timer);
     if (closed || writing || !listeners.size) return;
-    const delay = replies.delay(snapshot, !!bridge.readProgress);
+    if (doc?.visibilityState === 'hidden') return;
+    const delay = snapshot.connected ? replies.delay(snapshot, !!bridge.readProgress)
+      : retryDelays[Math.max(0, failedReads - 1)];
     timer = setTimeout(() => void refresh('progress'), delay);
   };
+  function visibilityChanged() {
+    if (closed || !listeners.size) return;
+    clearTimeout(timer);
+    if (doc.visibilityState === 'hidden') {
+      queuedSnapshot = false;
+      abortRecorder();
+    } else if (!writing) {
+      // The agent continues on the service. Reconcile one complete snapshot,
+      // including grants and approvals, before resuming lightweight progress.
+      failedReads = 0;
+      void refresh();
+    }
+  }
   function refresh(mode: 'snapshot' | 'progress' | 'preflight' = 'snapshot'): Promise<void> {
     if (closed) return Promise.resolve();
-    if (reading) return reading;
+    if (reading) {
+      if (mode === 'snapshot' && readingMode !== 'snapshot') queuedSnapshot = true;
+      return reading;
+    }
+    readingMode = mode;
     clearTimeout(timer);
     // The bridge may never settle. Retire only a supplement's own preflight,
     // leaving normal polling and its capability rechecks serialized.
@@ -149,6 +175,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       interruptPreflight = () => {
         retired = true;
         reading = undefined;
+        readingMode = undefined;
+        queuedSnapshot = false;
         interruptPreflight = undefined;
         resolve();
       };
@@ -172,11 +200,13 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
         const value = await bridge.read();
         if (!closed && !retired) {
           const next = nativeView(client, surface, options.appearance, value);
+          failedReads = next.connected ? 0 : Math.min(failedReads + 1, retryDelays.length);
           replies.observe(snapshot, next);
           publish(next);
         }
       } catch {
         if (retired) return;
+        failedReads = Math.min(failedReads + 1, retryDelays.length);
         replies.reset();
         publish(offline());
       }
@@ -184,8 +214,12 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     reading = (interrupted ? Promise.race([load, interrupted]) : load).finally(() => {
       if (retired) return;
       reading = undefined;
+      readingMode = undefined;
       interruptPreflight = undefined;
-      schedule();
+      const shouldRefresh = queuedSnapshot && !closed && !writing && listeners.size > 0 && doc?.visibilityState !== 'hidden';
+      queuedSnapshot = false;
+      if (shouldRefresh) void refresh('snapshot');
+      else schedule();
     });
     return reading;
   }
@@ -254,10 +288,16 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     subscribe(notify) {
       if (closed) return () => {};
       listeners.add(notify);
-      if (listeners.size === 1 && !writing) void refresh();
+      if (listeners.size === 1) {
+        doc?.addEventListener?.('visibilitychange', visibilityChanged);
+        if (!writing && doc?.visibilityState !== 'hidden') void refresh();
+      }
       return () => {
         listeners.delete(notify);
-        if (!listeners.size) clearTimeout(timer);
+        if (!listeners.size) {
+          clearTimeout(timer);
+          doc?.removeEventListener?.('visibilitychange', visibilityChanged);
+        }
       };
     },
     openSession: (id, sessionId) => dispatch(id, {type:'openSession', sessionId}),
@@ -399,6 +439,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     client,
     dispose() {
       closed = true;
+      doc?.removeEventListener?.('visibilitychange', visibilityChanged);
       interruptPreflight?.();
       abortRecorder();
       clearTimeout(timer);

@@ -14,5 +14,5 @@ export function scenePrompt(surface: string | undefined, skills: readonly Compos
     (!surface || surface === 'desktop' || item.surface === surface) && skills.some(skill => skill.id === item.skill));
   if (available.length !== 1) return;
   const {skill, label, subject} = available[0];
-  return {skill, label, text: `请调用当前 DCC 实例的只读场景信息工具，返回${subject}。不要修改场景。`};
+  return {skill, label, text: `请使用当前已绑定的 DCC 实例，只读获取${subject}，直接返回结果。不要切换实例或修改场景。`};
 }
