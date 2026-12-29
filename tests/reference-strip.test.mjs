@@ -41,6 +41,7 @@ test('a local image link can select an approved image only in the same reply',()
 test('Markdown shows object names without turning a reply into a navigation or host action',()=>{
   const html = paint([{kind:'text', text:[
     '[**主灯**](dcc://studio/select/%7Clights%7CKey)',
+    '[dcc://studio/select/Other](dcc://studio/select/Cube)',
     '<dcc://studio/select/%7Cgroup%7Casset%3ACube?scene=PRIVATE>',
     '[](dcc://studio/focus/%E7%81%AF)',
     '<dcc://studio/node/相机>',
@@ -48,11 +49,13 @@ test('Markdown shows object names without turning a reply into a navigation or h
     '[web](https://example.invalid/) [file](file:///PRIVATE)',
   ].join(' ')}]);
   assert.match(html, /<strong>主灯<\/strong>/);
+  assert.match(html, /<bdi>dcc:\/\/studio\/select\/Other<\/bdi>/);
   assert.match(html, />asset:Cube</);
   assert.match(html, />灯</);
   assert.match(html, />相机</);
   assert.match(html, /blocked/);
-  assert.doesNotMatch(html, /<a |<button|href=|dcc:|PRIVATE|example\.invalid/);
+  assert.doesNotMatch(html, /<a |<button|href=|PRIVATE|example\.invalid/);
+  assert.doesNotMatch(html, /dcc:\/\/studio\/select\/Cube|dcc:\/\/studio\/focus|dcc:\/\/studio\/node|dcc:\/\/studio\/exec/);
   const code = paint([{kind:'text',text:'`dcc://studio/select/Cube`'}]);
   assert.match(code, /<code>dcc:\/\/studio\/select\/Cube<\/code>/);
 });

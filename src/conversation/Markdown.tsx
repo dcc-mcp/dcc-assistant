@@ -24,6 +24,15 @@ const objectUri = /^dcc:\/\/[\w.-]+\/(?:select|focus|node)\/[^?#\s]+/i;
 function referenceUrl(url: string, key: string) {
   return key === 'href' && objectUri.test(url) ? url : defaultUrlTransform(url);
 }
+function matchesHref(label: ReactNode, href: string) {
+  if (typeof label !== 'string') return false;
+  if (label === href) return true;
+  try {
+    return decodeURI(label) === decodeURI(href);
+  } catch {
+    return false;
+  }
+}
 
 // Keep text unprivileged. Media comes from the host projection, never a model URL.
 const components: Components = {
@@ -33,7 +42,7 @@ const components: Components = {
       const target = DEFAULT_AGENT_LINK_REGISTRY.parse(href)?.dccTarget;
       const name = target?.split(/[|/]/).at(-1);
       if (name && !/\p{C}/u.test(name)) {
-        const useName = !children || (typeof children === 'string' && objectUri.test(children));
+        const useName = !children || matchesHref(children, href);
         return <bdi>{useName ? <code>{name}</code> : children}</bdi>;
       }
     }
