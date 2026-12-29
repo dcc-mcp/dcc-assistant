@@ -10,6 +10,8 @@ import { historyIdentity, type ConversationMode } from '../presentation.js';
 import { maxReferences, type ComposerSource, type TurnContext } from '../composer.js';
 import { choiceLabel, hasExchanges, mentionOptions } from '../mentions.js';
 import { ComposerAddMenu, ComposerSelections, useComposerContext } from './Composer.js';
+import { FocusWelcome } from '../conversation/FocusWelcome.js';
+import { NewTaskActions } from './NewTaskActions.js';
 type ChatDraft = { prompt: string };
 
 export type PendingTurn = AgentPendingTurn;
@@ -60,7 +62,7 @@ function SupplementButton({disabled}: {disabled: boolean}) {
   </button>;
 }
 
-export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, voice, memory, onRunInput, inputBusy,
+export default function CueMeshThread({ mode, activityDisplay, messages, pending, sessionId, runState, hasAlert, enabled, inputEnabled, canCancel, onSend, onCancel, controls, project, modelPicker, voice, memory, onRunInput, inputBusy,
   targets: hostTargets, skills: hostSkills, composer, draft, onDraftApplied,
   emptyLabel, emptyAvatar, emptyPrompt, renderAssistantExtension, activity, composerBehavior,
   composerContent, onPaste, onDrop, sendContent }:
@@ -82,6 +84,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   onCancel: () => Promise<void>;
   controls: ReactNode;
   project?: ReactNode;
+  modelPicker?: ReactNode;
   memory?: DraftBinding;
   voice?: ReactNode;
   targets?: AgentComposerTargets;
@@ -140,7 +143,19 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
 
+  const inspect = emptyPrompt && (() => {
+    if (!canSubmit || outgoing || pending || (skill && skill !== emptyPrompt.skill)) return;
+    const question = files.length
+      ? `${emptyPrompt.text} 如果这一轮附有文件或参考图，也请说明你从附件读到了什么。`
+      : emptyPrompt.text;
+    void context.send(question, onSend, emptyPrompt.skill).catch(() => {});
+  });
+
   return <AgentThread mode={mode} activityDisplay={activityDisplay} composerBehavior={composerBehavior} messages={display} pending={pending}
+    projectBar={project} modelPicker={modelPicker}
+    homeActions={sessionId && !hasAlert && <NewTaskActions disabled={!canSubmit || !!outgoing || !!pending}
+      onInspect={inspect} inspectLabel={emptyPrompt?.label}
+      acceptsImages={!!composer?.capabilities.imageBytes} />}
     sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}
     enabled={canSubmit} inputEnabled={!disabled} onSend={composer ? text => context.send(text, onSend) : onSend}
     onCancel={canCancel ? onCancel : undefined} onRunInput={supplement}
@@ -150,11 +165,8 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
       {composer && <ComposerAddMenu source={composer} draft={context} disabled={disabled} />}{controls}
     </>}
     composerActions={onRunInput ? <SupplementButton disabled={!supplement} /> : voice}
-    composerContent={project || composer || issue ? <>
-      {project}
-      {composer || issue ? <ComposerSelections source={composer} draft={context} disabled={disabled}
-        removalDisabled={removalDisabled} /> : composerContent}
-    </> : composerContent}
+    composerContent={composer || issue ? <ComposerSelections source={composer} draft={context}
+      disabled={disabled} removalDisabled={removalDisabled} /> : composerContent}
     onPaste={disabled ? undefined : composer ? context.onPaste : onPaste}
     onDrop={disabled ? undefined : composer ? context.onDrop : onDrop}
     targets={targets} skills={skills} labels={{ ...labels, placeholder: onRunInput ? '补充要求（仅文字）…' : placeholder,
@@ -163,16 +175,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
       waiting: hasAlert ? '' : personaLabels[state], latest: '回到最新消息' }}
     sendContent={outgoing ? <span className="cm-handoff-send">投递</span> : sendContent}
     renderAssistantExtension={renderAssistantExtension} status={activity}
-    emptyState={<div className="cm-empty">
-      {emptyAvatar && <div className="cm-empty-icon" aria-hidden>{emptyAvatar}</div>}
-      <p>{emptyLabel}</p>
-      {emptyPrompt && <button type="button" className="av-agent-secondary"
-        disabled={!canSubmit || !!outgoing || !!pending || (!!skill && skill !== emptyPrompt.skill)}
-        onClick={() => {
-          const question = files.length
-            ? `${emptyPrompt.text} 如果这一轮附有文件或参考图，也请说明你从附件读到了什么。`
-            : emptyPrompt.text;
-          void context.send(question, onSend, emptyPrompt.skill).catch(() => {});
-        }}>{emptyPrompt.label}</button>}
-    </div>} />;
+    emptyState={sessionId && !hasAlert
+      ? <FocusWelcome portrait={emptyAvatar} heading="今天想做什么？" />
+      : <div className="cm-empty" role="status"><p>{emptyLabel}</p></div>} />;
 }

@@ -2,7 +2,7 @@ import { SessionDrafts, type DraftOwner } from './session-drafts.js';
 import { AgentProjectPicker } from '@auroraview/agent-ui/composer-controls';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CodeXml, Moon, Sun, SquarePen } from 'lucide-react';
+import { CodeXml, Moon, Sun, Plus, Monitor, Cpu, ChevronDown } from 'lucide-react';
 import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
@@ -16,7 +16,9 @@ import { scenePrompt } from './scene-prompt.js';
 import { applyThemeInstant } from './viewport-input.js';
 import { HostFields } from './host-fields.js';
 import { composerBehavior, embeddedHost, HostHint, HostReturn } from './embedded-host.js';
-import { DialogIdentity } from './conversation/DialogFrame.js';
+import { FirstSession } from './first-session.js';
+import { PanelIdentity } from './PanelIdentity.js';
+import { FocusArtPortrait } from './conversation/FocusArtPortrait.js';
 import { publicNotice } from './presentation.js';
 import { AssistantPersona } from './brand/AssistantPersona.js';
 import type { PersonaProps } from './conversation/Persona.js';
@@ -143,6 +145,13 @@ export function Assistant({client, motionPreference}: {
   };
   const [speakingIn, setSpeakingIn] = useState<string>();
   const recording = speakingIn === scope;
+  const [firstSession] = useState(() => new FirstSession());
+  useEffect(() => {
+    if (panel === 'conversation' && !busy && !interrupted && !pendingRecovery &&
+        firstSession.claim(client, view)) {
+      void run({kind:'create'}).catch(noop);
+    }
+  }, [client, view, panel, busy, interrupted, pendingRecovery, firstSession]);
   const enabled = !!session && view.canSend && !busy && !pending && !recording && !supplementBusy;
   const canSupplement = !!embedded && !!client?.submitRunInput && allowsRunInput(view) && !currentReceipt?.unsupported;
   const inputNotice = embedded && pending && !settled && !notice &&
@@ -167,24 +176,36 @@ export function Assistant({client, motionPreference}: {
   const newChat = view.canCreate ? () => void run({kind:'create'}).catch(noop) : undefined;
   const returnToHost = embedded && client?.returnHostFocus ? () => void run({kind: 'returnFocus'}).catch(noop) : undefined;
   const workspace = view.workspace?.supported ? view.workspace : undefined;
-  const workspaceControls = session && mode === 'coding' && workspace && (client?.chooseWorkspace || client?.clearWorkspace)
-    ? <AgentProjectPicker selectedName={workspace.selected?.label} disabled={locked}
-        labels={{choose:'选择工作区', change:'更换工作区', clear:'移除工作区'}}
-        onChoose={client?.chooseWorkspace && (() => void run({kind:'chooseWorkspace'}).catch(noop))}
-        onClear={client?.clearWorkspace && workspace.selected ? () =>
+  const workspaceControls = session && workspace && (client?.chooseWorkspace || client?.clearWorkspace)
+    ? <AgentProjectPicker selectedName={mode === 'coding' ? workspace.selected?.label : undefined} disabled={locked}
+        labels={{choose:'选择项目', change:'更换工作区', clear:'移除工作区'}}
+        onChoose={client?.chooseWorkspace && (() => {
+          if (mode !== 'coding') chooseMode('coding');
+          void run({kind:'chooseWorkspace'}).catch(noop);
+        })}
+        onClear={client?.clearWorkspace && mode === 'coding' && workspace.selected ? () =>
           void run({kind:'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop) : undefined} />
     : undefined;
+  const targetName = embedded?.policy.name ?? '本机电脑';
+  const projectBar = session && <div className="dcc-context-row dc-bound-context">
+    <span className="dc-instance-chip" title={view.instanceId}>
+      <Monitor size={15} aria-hidden />
+      <span className="dc-bound-host" title={targetName}>{targetName}{embedded ? ' · ' : ''}</span>
+      {embedded && <small>{view.instanceId.slice(0, 8)}</small>}
+    </span>
+    {workspaceControls}
+  </div>;
   const models = session && client?.selectModel ? view.modelSelection : undefined;
-  const modelPicker = models && <div className="cm-session-model">
-    <label htmlFor="cm-session-model-select">模型</label>
-    <select id="cm-session-model-select" aria-label="当前会话模型" title="仅更改当前会话的后续消息"
-      value={models.current} disabled={locked || !view.canSend}
+  const modelPicker = models && <label className="dc-panel-model" title="仅更改当前会话的后续消息">
+    <Cpu size={15} aria-hidden />
+    <select id="cm-session-model-select" aria-label="当前会话模型" value={models.current} disabled={locked || !view.canSend}
       onChange={event => void run({kind:'selectModel', modelId:event.currentTarget.value,
         expectedModelId:models.current}).catch(noop)}>
       <option value="@default">运行时默认</option>
       {models.models.map(id => <option key={id} value={id}>{id}</option>)}
     </select>
-  </div>;
+    <ChevronDown size={12} aria-hidden />
+  </label>;
   const voice = session && view.dictation && client?.dictation
     ? <Dictation sessionId={session.id} capability={view.dictation} transport={client.dictation}
         preferredLocale={preferences?.dictationLocale}
@@ -192,27 +213,26 @@ export function Assistant({client, motionPreference}: {
         onActiveChange={active=>setSpeakingIn(active ? scope : undefined)}/>
     : undefined;
   const fields = embedded && session ? <HostFields key={'context-' + scope} host={view.host} /> : null;
-  return <AgentWorkspace className="cm-workbench dc-reading" preset={embedded ? 'dcc' : 'desktop'}
+  return <AgentWorkspace className="cm-workbench dc-reading dc-focus-workbench" preset={embedded ? 'dcc' : 'desktop'}
     surfaceProps={embedded?.root} layout={{compactBelow: 760, historyPercent: 17, previewPercent: 18}}
     compactConversation
     toolbar={({compact, slim, depth}) => {
       const visible = visiblePanes(compact, panel);
       return <>
-        {!embedded && !view.agent && <span className="dcc-buddy-lockup" role="img" aria-label="DCC Buddy" />}
         <div className="dc-thread-heading" data-assistant-role={role.id}>
-          <DialogIdentity
-            avatar={view.agent ? portrait(40, !!session && visible.conversation) : <span className="dc-buddy" aria-hidden />}
-            title={<h2 className="cm-title-button" tabIndex={-1} ref={heading} title={session?.title || displayName}>{displayName}</h2>}
-            status={<span role="status" className="cm-connection-status" data-online={view.connected}>
-              {embedded && <span className="dc-bound-host" title={embedded.policy.name + ' · ' + embedded.policy.panel}>{embedded.policy.name} · </span>}
-              {view.connected ? '已连接' : '未连接'}{!pending && label && ' · ' + label}
-            </span>}
-          />
+          <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
+          <PanelIdentity key={scope} title={displayName} session={session?.title ?? undefined}
+            host={view.connected ? targetName + ' · ' + view.instanceId.slice(0, 8) : undefined}
+            portrait={!custom && view.agent?.id === 'dcc-assistant' && !view.agent.profile && !pending
+              ? <span className="dc-focus-avatar" aria-hidden><FocusArtPortrait /></span>
+              : portrait(40, !!session && visible.conversation)}
+            connected={view.connected} status={!pending ? label : undefined}
+            onHistory={compact && !visible.history ? () => setPanel('history') : undefined} />
         </div>
         <div className="dc-head-actions">
           {newChat && !visible.history && !slim && (
             <button className="dc-header-control" aria-label="新对话" title="新对话" type="button"
-              disabled={locked} onClick={newChat}><SquarePen size={17} aria-hidden /></button>)}
+              disabled={locked} onClick={newChat}><Plus size={19} aria-hidden /></button>)}
           {!slim && visible.conversation && workspace && <button className="dc-header-control dc-code-mode"
             aria-label={mode==='coding'?'切换到简洁模式':'切换到编码模式'}
             title={mode==='coding'?'编码模式 · 切回简洁':'编码模式 · 选择本地工作区'}
@@ -220,7 +240,7 @@ export function Assistant({client, motionPreference}: {
             onClick={()=>chooseMode(mode==='coding'?'simple':'coding')}><CodeXml size={17} aria-hidden /></button>}
           <ReadingOptions mode={mode} chooseMode={chooseMode} disabled={busy || recording} scale={surface ? scale : undefined} chooseScale={chooseScale}>
             {depth !== 'normal' && visible.conversation && fields}
-            {(slim || depth !== 'normal') && hostHint}
+            {hostHint}
           </ReadingOptions>
           {!embedded && <ThemeButton />}
           {embedded && returnToHost && <HostReturn host={embedded} onReturn={returnToHost} />}
@@ -255,7 +275,7 @@ export function Assistant({client, motionPreference}: {
       <CueMeshThread mode={mode} key={scope} memory={owner ? {owner, drafts} : undefined}
         activityDisplay={preferences?.reasoningDisplayMode}
         draft={recovered && recovered.sessionId===session?.id ? recovered : undefined}
-        project={modelPicker ? <>{modelPicker}{workspaceControls}</> : workspaceControls}
+        project={projectBar} modelPicker={modelPicker}
         voice={voice} sessionId={session?.id} messages={session ? view.messages : []} pending={pending}
         runState={state} hasAlert={!!notice || visibleError}
         composer={composer}
@@ -273,8 +293,10 @@ export function Assistant({client, motionPreference}: {
                 workspaceId: workspace.selected.id}
             : context,
         })}
-        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={hostHint}
-        emptyLabel={view.connected ? session ? '描述任务，开始对话' : '选择或新建会话' : '未连接宿主 · 发送已停用'} />
+        onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={undefined}
+        emptyLabel={view.connected ? session ? '今天想做什么？'
+          : view.canCreate && !view.sessions.length && !restorable && !visibleError ? '正在准备对话…' : '选择或新建会话'
+          : '未连接宿主 · 发送已停用'} />
     </section>}
   </AgentWorkspace>;
 }

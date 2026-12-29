@@ -33,11 +33,11 @@ test('one existing form retains IME, attachment and capability ownership for eve
       controls:h('div',null,...['+','@','$','Aa'].map(button)),composerContent:h('span',null,'附件'),
       sendContent:h('span',null,'发送图标'),onPaste:()=>assert.fail(),onDrop:()=>assert.fail(),
     }));
-    for(const pattern of [/<form\b/g, /<textarea\b/g, /class="dc-composer-frame"/g,
+    for(const pattern of [/<form\b/g, /<textarea\b/g, /class="[^"]*\bdc-composer-frame\b[^"]*"/g,
       /class="dc-user-bubble"/g, /class="dc-assistant-reply"/g, /发送图标/g, /附件/g]){
       assert.equal(html.match(pattern)?.length,1,id+' '+pattern);
     }
-    assert.match(html, /dc-composer-content[^]*附件[^]*<textarea[^]*dc-composer-toolbar[^]*>Aa<[^]*dc-composer-actions/);
+    assert.match(html, /dc-composer-content[^]*附件[^]*<textarea[^]*dcc-composer-toolbar[^]*>Aa<[^]*dcc-composer-actions/);
     assert.doesNotMatch(html,/<button[^>]*>(?:(?!<\/button>)[^])*<button/);
   }
 });
