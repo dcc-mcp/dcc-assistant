@@ -123,6 +123,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     }
   };
   let reading: Promise<void> | undefined;
+  let readingMode: 'snapshot' | 'progress' | 'preflight' | undefined;
+  let queuedSnapshot = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const progressAttempts = bridge.progressAttempts === true;
   const replies = new ReplyStream(progressAttempts);
@@ -149,6 +151,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     if (closed || !listeners.size) return;
     clearTimeout(timer);
     if (doc.visibilityState === 'hidden') {
+      queuedSnapshot = false;
       abortRecorder();
     } else if (!writing) {
       // The agent continues on the service. Reconcile one complete snapshot,
@@ -159,7 +162,11 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   }
   function refresh(mode: 'snapshot' | 'progress' | 'preflight' = 'snapshot'): Promise<void> {
     if (closed) return Promise.resolve();
-    if (reading) return reading;
+    if (reading) {
+      if (mode === 'snapshot' && readingMode !== 'snapshot') queuedSnapshot = true;
+      return reading;
+    }
+    readingMode = mode;
     clearTimeout(timer);
     // The bridge may never settle. Retire only a supplement's own preflight,
     // leaving normal polling and its capability rechecks serialized.
@@ -168,6 +175,8 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       interruptPreflight = () => {
         retired = true;
         reading = undefined;
+        readingMode = undefined;
+        queuedSnapshot = false;
         interruptPreflight = undefined;
         resolve();
       };
@@ -205,8 +214,12 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
     reading = (interrupted ? Promise.race([load, interrupted]) : load).finally(() => {
       if (retired) return;
       reading = undefined;
+      readingMode = undefined;
       interruptPreflight = undefined;
-      schedule();
+      const shouldRefresh = queuedSnapshot && !closed && !writing && listeners.size > 0 && doc?.visibilityState !== 'hidden';
+      queuedSnapshot = false;
+      if (shouldRefresh) void refresh('snapshot');
+      else schedule();
     });
     return reading;
   }

@@ -54,12 +54,20 @@ export function DesktopWorkbench({client, linked = false}: {client: AssistantCli
   const view = useSyncExternalStore(watch, read, read);
   const link = view.workbench;
   const [retained, setRetained] = useState<WorkbenchBinding>();
+  const [sessionInstance, setSessionInstance] = useState<string | undefined>(() =>
+    view.sessionId ? client.instanceId : undefined);
   useEffect(() => {
     if (link && link !== retained) setRetained(link);
     else if (view.connected && !link && retained) setRetained(undefined);
-  }, [link, retained, view.connected]);
+    if (view.sessionId && sessionInstance !== client.instanceId) {
+      setSessionInstance(client.instanceId);
+    } else if (view.connected && link && !view.sessionId && sessionInstance) {
+      setSessionInstance(undefined);
+    }
+  }, [link, retained, view.connected, view.sessionId, sessionInstance, client.instanceId]);
   const active = link ?? retained;
-  if (linked && !active && !view.sessionId) {
+  const hasConversation = Boolean(view.sessionId || sessionInstance === client.instanceId);
+  if (linked && !active && !hasConversation) {
     return <section className="dc-desktop-panel" aria-label="DCC Buddy">
       <div className="dc-link-offline" role="status">
         <span className="dc-connection-status">
@@ -69,7 +77,7 @@ export function DesktopWorkbench({client, linked = false}: {client: AssistantCli
       </div>
     </section>;
   }
-  if (!active || active.instanceId !== client.instanceId || view.sessionId) return <Assistant client={client} />;
+  if (!active || active.instanceId !== client.instanceId || hasConversation) return <Assistant client={client} />;
   return <section className="dc-desktop-panel" aria-label="DCC Buddy">
     {link && <div className="dc-linked-frame">
       <DesktopFrame key={[link.instanceId,link.hostPid,link.port,link.webSha256].join('/')} binding={link} client={client} />

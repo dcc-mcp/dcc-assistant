@@ -107,6 +107,53 @@ test('hidden active turns resume with one full read and no replay or catch-up bu
   stop();
 });
 
+test('reveal during an in-flight progress read queues one full read without parallel requests', async t => {
+  const doc = Object.assign(new EventTarget(), {visibilityState:'visible'});
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis,'document',previous);
+    else delete globalThis.document;
+  });
+  const gate = Promise.withResolvers();
+  let full = 0, partial = 0, active = 0, maxActive = 0;
+  const {client, tick, stop} = await start(t, {
+    async read() {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        return ++full === 1 ? current() : current({pending:undefined, canSend:true, canCancel:false});
+      } finally {
+        active--;
+      }
+    },
+    async readProgress() {
+      partial++;
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        return await gate.promise;
+      } finally {
+        active--;
+      }
+    },
+    async dispatch() {},
+  });
+  await tick(32);
+  assert.deepEqual([full, partial], [1, 1]);
+  doc.visibilityState = 'hidden';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  assert.deepEqual([full, partial], [1, 1]);
+  gate.resolve({...frame, text:'partial'});
+  await flush();
+  assert.deepEqual([full, partial, maxActive], [2, 1, 1]);
+  assert.equal(client.getSnapshot().pending, undefined);
+  stop();
+});
+
 test('streams the real cumulative text before final history, with one read for quiet ticks', async t => {
   let full = 0;
   const values = [{text:'蓝'}, {}, {text:'蓝色△'}, {text:'蓝色△。',refresh:true}];
