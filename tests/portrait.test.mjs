@@ -98,7 +98,7 @@ test('five native hosts share one dialog tree, including messages, context, acti
     assert.ok(html.includes(hostPolicy(id).submitMode==='ctrlEnter'?'Ctrl / ⌘ + Enter':'Shift + Enter'));
     // The live host badge must identify the active application. Its value,
     // palette, reserved shortcut and native focus label vary, the tree does not.
-    assert.ok(html.includes('>' + hostPolicy(id).name + ' · </span>'));
+    assert.ok(html.includes('>' + hostPolicy(id).name + '</span>'));
     return html.replace(/ style="[^"]*--dcc-host-[^"]*"/g,'')
       .replace(/ data-dcc-(?:host|submit)="[^"]+"/g,'')
       .replace(/ enterKeyHint="[^"]+"/gi,'')

@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { unstable_useTriggerPopoverRootContext } from '@assistant-ui/react';
 import { Check, ChevronDown, FilePlus2, ImagePlus, Plus, X } from 'lucide-react';
 import {
   acceptFiles, clipboardFiles, ComposerInputError, fileSizeLabel, imageAccept, isReferenceImage,
   composerMenuKey, shouldCapturePaste, inspectionKind, inspectionLabels,
-  maxAttachments, maxReferences, maxTextPreview, prepareTurn,
+  attachmentLimits, maxReferences, maxTextPreview, prepareTurn,
   selectionError, textAccept, type ComposerSource, type TurnInspection, type TurnContext,
 } from '../composer.js';
 import {
@@ -67,10 +67,6 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
     event.preventDefault();
     event.stopPropagation?.();
     add(pasted);
-  }
-
-  function onDrop(event: DragEvent<HTMLFormElement>) {
-    add(event.dataTransfer.files);
   }
 
   function removeHandoff() {
@@ -150,7 +146,7 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
   }
 
   return {
-    add, onPaste, onDrop, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
+    add, onPaste, selectMention, selectSkill, send, files, references, skill, sending, issue, error: issue ?? error,
     choice, expired, delivery, removeHandoff,
     removeFile: (index: number) => { setFiles(files.filter((_, i) => i !== index)); setError(undefined); },
     removeReference: (id: string) => { setReferences(references.filter(item => item !== id)); setError(undefined); },
@@ -166,13 +162,13 @@ export function useComposerContext(source: ComposerSource | undefined, sessionId
 type Draft = ReturnType<typeof useComposerContext>;
 
 function Thumbnail({file}: {file: File}) {
-  const [url, setUrl] = useState<string>();
+  const [preview, setPreview] = useState<{file:File; url:string}>();
   useEffect(() => {
-    const preview = URL.createObjectURL(file);
-    setUrl(preview);
-    return () => URL.revokeObjectURL(preview);
+    const url = URL.createObjectURL(file);
+    setPreview({file, url});
+    return () => URL.revokeObjectURL(url);
   }, [file]);
-  return url ? <img src={url} alt="" /> : null;
+  return preview?.file === file ? <img src={preview.url} alt="" /> : null;
 }
 
 type ComposerProps = {source?: ComposerSource; draft: Draft; disabled: boolean};
@@ -320,20 +316,26 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   const menuId = useId();
   const [menu, setMenu] = useState<Menu>();
   const {attachmentBytes, imageBytes, skills} = source.capabilities;
-  const full = draft.files.length >= maxAttachments;
+  const limits = attachmentLimits(source.capabilities);
+  const count = draft.files.length;
+  const imageCount = draft.files.filter(isReferenceImage).length;
+  const used = draft.files.reduce((bytes, file) => bytes + file.size, 0);
+  const remaining = Math.max(0, limits.maxAttachments - count);
+  const remainingImages = Math.max(0, Math.min(limits.maxImages - imageCount, remaining));
+  const full = remaining === 0 || (limits.totalAttachmentBytes !== undefined && used >= limits.totalAttachmentBytes);
   const outgoing = draft.choice?.kind === 'target';
   const exchanges = hasExchanges(source);
   const referenceLabel = exchanges ? '引用会话或交接' : '引用会话';
   const fileDisabled = disabled || full || !attachmentBytes || outgoing;
-  const imageDisabled = disabled || full || !imageBytes || !!draft.choice || draft.files.some(isReferenceImage);
+  const imageDisabled = disabled || full || !imageBytes || !!draft.choice || !remainingImages;
   const referenceDisabled = disabled || (!source.references.length && !exchanges);
   const hasSkills = !!(skills.length || source.capabilities.dccSkills?.length);
   const skillDisabled = disabled || !hasSkills || outgoing;
-  const imageHint = draft.choice ? '交接不能搭配参考图' : !imageBytes ? '宿主不支持参考图' : full ? '附件已满'
-    : draft.files.some(isReferenceImage) ? '每轮仅一张，请先移除已有参考图'
-    : `PNG、JPEG 或 WebP · 最大 ${fileSizeLabel(imageBytes)} · Ctrl+V`;
+  const imageHint = draft.choice ? '交接不能搭配参考图' : !imageBytes || !limits.maxImages ? '宿主不支持参考图' : full ? '附件已满'
+    : !remainingImages ? `已达本轮 ${limits.maxImages} 张上限`
+    : `还可添加 ${remainingImages} 张 · 单张 ${fileSizeLabel(imageBytes)} · Ctrl+V`;
   const fileHint = outgoing ? '投递交接不能搭配文件' : !attachmentBytes ? '宿主不支持文件附件' : full ? '附件已满'
-    : `UTF-8 · 最大 ${fileSizeLabel(attachmentBytes)} · 最多取 ${maxTextPreview} 个字符`;
+    : `UTF-8 · 单个 ${fileSizeLabel(attachmentBytes)} · 最多取 ${maxTextPreview} 个字符`;
   const skillLabel = skills.find(item => item.id === draft.skill)?.label;
 
   useLayoutEffect(() => {
@@ -479,12 +481,12 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       title={fileHint} disabled={fileDisabled} onClick={() => pick(files.current)}><FilePlus2 size={16} /></button>
     <button type="button" className="av-agent-mention-button cm-image-shortcut" aria-label="选择参考图"
       title={imageHint} disabled={imageDisabled} onClick={() => pick(images.current)}><ImagePlus size={16} /></button>
-    <input type="file" aria-label="添加本地文件" ref={files} hidden multiple accept={textAccept} disabled={fileDisabled} onChange={event => {
+    <input type="file" aria-label="添加本地文件" ref={files} hidden multiple={remaining > 1} accept={textAccept} disabled={fileDisabled} onChange={event => {
       if (event.currentTarget.files) draft.add(event.currentTarget.files);
       event.currentTarget.value = '';
       finish();
     }} />
-    <input type="file" aria-label="添加参考图" ref={images} hidden accept={imageAccept} disabled={imageDisabled} onChange={event => {
+    <input type="file" aria-label="添加参考图" ref={images} hidden multiple={remainingImages > 1} accept={imageAccept} disabled={imageDisabled} onChange={event => {
       if (event.currentTarget.files) draft.add(event.currentTarget.files);
       event.currentTarget.value = '';
       finish();
@@ -493,6 +495,11 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       role="group" aria-label={menu === 'add' ? '添加到本轮' : menu === 'skills' ? '本轮 Skill' : referenceLabel}>
       {menu === 'add' && <>
         {outgoing && <p>填写交接说明，最多 2048 字节。</p>}
+        {!outgoing && <small className="dc-attachment-quota">
+          附件 {count}/{limits.maxAttachments}{limits.totalAttachmentBytes !== undefined
+            ? ` · ${fileSizeLabel(used)} / ${fileSizeLabel(limits.totalAttachmentBytes)}`
+            : used > 0 ? ` · ${fileSizeLabel(used)}` : ''}
+        </small>}
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
           <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
         </button>

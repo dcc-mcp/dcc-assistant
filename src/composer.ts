@@ -21,6 +21,10 @@ export interface TurnInspection {
 export interface ComposerCapabilities extends HandoffCapabilities {
   attachmentBytes: number;
   imageBytes: number;
+  /** Omitted fields retain the limits of older native bridges. */
+  maxAttachments?: number;
+  maxImages?: number;
+  totalAttachmentBytes?: number;
   skills: readonly ComposerSkill[];
   dccSkills?: readonly DccSkill[];
 }
@@ -53,7 +57,23 @@ export function referenceOption(item: Session) {
 
 // Desktop's embedded broker accepts one scoped Skill, not the full CueMesh run options.
 export const maxReferences = 8;
-export const maxAttachments = 8;
+const legacyAttachmentCount = 8;
+const maxTransferFiles = 12;
+const maxTransferBytes = 12 * 1024 * 1024;
+
+/** The runtime may reduce any native transport ceiling, including to zero. */
+export function attachmentLimits(caps: Pick<ComposerCapabilities, 'maxAttachments' | 'maxImages' | 'totalAttachmentBytes'>) {
+  const bound = (n: number | undefined, legacy: number, ceiling: number) =>
+    n === undefined ? legacy : Number.isSafeInteger(n) && n > 0 ? Math.min(n, ceiling) : 0;
+  const maxAttachments = bound(caps.maxAttachments, legacyAttachmentCount, maxTransferFiles);
+  return {
+    maxAttachments,
+    maxImages: Math.min(maxAttachments, bound(caps.maxImages, 1, maxTransferFiles)),
+    ...(caps.totalAttachmentBytes !== undefined && {
+      totalAttachmentBytes: bound(caps.totalAttachmentBytes, maxTransferBytes, maxTransferBytes),
+    }),
+  };
+}
 export const maxTextPreview = 3000;
 const maxMessageBytes = 16 * 1024;
 const utf8 = new TextEncoder();
@@ -85,6 +105,7 @@ export function composerCapabilities(caps: ComposerCapabilities | undefined, ins
   return {
     ...scopedHandoffs(caps, instanceId),
     ...(inventory.length ? {dccSkills: inventory} : {}),
+    ...attachmentLimits(caps),
     attachmentBytes: bytes(caps.attachmentBytes),
     imageBytes: bytes(caps.imageBytes),
     skills: skills.map(({id, label, detail, inspection}) => ({
@@ -125,11 +146,18 @@ function fileError(file: File, files: readonly File[], caps: ComposerCapabilitie
   }
   const image = isReferenceImage(file);
   if (file.type.startsWith('image/') && !image) return '参考图支持 PNG、JPEG 或 WebP。';
-  if (image && files.some(isReferenceImage)) return '每轮支持一张参考图。移除已有图片后可替换。';
+  const limits = attachmentLimits(caps);
+  if (image && files.filter(isReferenceImage).length >= limits.maxImages) {
+    return limits.maxImages ? `本轮最多添加 ${limits.maxImages} 张参考图。` : '当前宿主不支持参考图。';
+  }
   if (!image && !isTextFile(file)) return '文件附件支持 UTF-8 文本、Markdown、CSV、JSON 和源代码。';
   const limit = image ? caps.imageBytes : caps.attachmentBytes;
   if (!Number.isSafeInteger(limit) || limit <= 0) return image ? '当前宿主不支持参考图。' : '当前宿主不支持文件附件。';
   if (!file.size || file.size > limit) return `${image ? '参考图' : '文件'}不能为空，最大 ${fileSizeLabel(limit)}。`;
+  if (limits.totalAttachmentBytes !== undefined &&
+      files.reduce((count, item) => count + item.size, 0) + file.size > limits.totalAttachmentBytes) {
+    return `本轮附件合计不能超过 ${fileSizeLabel(limits.totalAttachmentBytes)}。`;
+  }
 }
 
 export function acceptFiles(
@@ -138,6 +166,7 @@ export function acceptFiles(
   caps: ComposerCapabilities,
 ): { files: File[]; error?: string } {
   const files = [...existing];
+  const {maxAttachments} = attachmentLimits(caps);
   let error: string | undefined;
   for (const file of input) {
     if (files.length >= maxAttachments) {
@@ -315,6 +344,10 @@ function checkMessageSize(text: string, choice?: HandoffChoice) {
   }
 }
 
+function binarySize(data: string) {
+  return data.length * 3 / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+}
+
 function checkedAttachment({name, mimeType, encoding, data}: TurnAttachment,
   caps: Pick<ComposerCapabilities, 'attachmentBytes' | 'imageBytes'>): TurnAttachment {
   if (validFileName(name) && typeof data === 'string' && data) {
@@ -323,8 +356,7 @@ function checkedAttachment({name, mimeType, encoding, data}: TurnAttachment,
         utf8.encode(data).length <= caps.attachmentBytes) return {name, mimeType, encoding, data};
     if (encoding === 'base64' && images.has(mimeType) && data.length % 4 === 0 &&
         data.length <= Math.ceil(caps.imageBytes / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-      const bytes = data.length * 3 / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-      if (bytes <= caps.imageBytes) return {name, mimeType, encoding, data};
+      if (binarySize(data) <= caps.imageBytes) return {name, mimeType, encoding, data};
     }
   }
   throw new ComposerInputError('附件无效或超过宿主限制，请重新选择。');
@@ -347,10 +379,14 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
   }
   if (!latest || !rendered) throw new ComposerInputError('宿主已停用本轮上下文，请移除已选项。');
   const {attachments, skillIds, referenceSessionIds} = context;
+  const previousLimits = attachmentLimits(rendered.capabilities);
+  const currentLimits = attachmentLimits(latest.capabilities);
+  const maxAttachments = Math.min(currentLimits.maxAttachments, previousLimits.maxAttachments);
+  const maxImages = Math.min(currentLimits.maxImages, previousLimits.maxImages);
   if (!Array.isArray(attachments) || !Array.isArray(skillIds) || !Array.isArray(referenceSessionIds) ||
       attachments.length > maxAttachments || skillIds.length > 1 || referenceSessionIds.length > maxReferences ||
       new Set(referenceSessionIds).size !== referenceSessionIds.length ||
-      attachments.filter(item => item?.encoding === 'base64').length > 1) {
+      attachments.filter(item => item?.encoding === 'base64').length > maxImages) {
     throw new ComposerInputError('本轮上下文无效，请重新选择。');
   }
   const current = findHandoff(latest.capabilities, context);
@@ -378,6 +414,18 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
     attachments: attachments.map(item => checkedAttachment(item, limits)),
     skillIds: [...skillIds], referenceSessionIds: [...referenceSessionIds], ...handoffIds(current),
   };
+  const maxTotal = previousLimits.totalAttachmentBytes === undefined ? currentLimits.totalAttachmentBytes
+    : currentLimits.totalAttachmentBytes === undefined ? previousLimits.totalAttachmentBytes
+    : Math.min(previousLimits.totalAttachmentBytes, currentLimits.totalAttachmentBytes);
+  if (maxTotal !== undefined) {
+    let total = 0;
+    for (const item of checked.attachments) {
+      total += item.encoding === 'base64' ? binarySize(item.data) : utf8.encode(item.data).length;
+      if (total > maxTotal) {
+        throw new ComposerInputError('附件总大小超过运行时限制，请移除部分附件。');
+      }
+    }
+  }
   const workspace = checkedWorkspaceField(context.workspaceId);
   const chosen = inspectionKind(latest.capabilities.skills.find(s => s.id === skillIds[0]));
   if (chosen && current) throw new ComposerInputError('跨实例交接不能带入场景检查。');

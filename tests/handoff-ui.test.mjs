@@ -75,7 +75,7 @@ test('selecting a peer does not send, paste and drop cannot add files, new draft
     draft=>draft.selectMention(mentionOptions(source,draft).find(row=>row.choice.kind==='target')),
     draft=>draft.selectSkill('maya-scene'),
     draft=>draft.onPaste({clipboardData:{files:[file]},preventDefault(){}}),
-    draft=>draft.onDrop({dataTransfer:{files:[file]}}),
+    draft=>draft.add([file]),
   );
   assert.deepEqual(calls,[]);
   assert.deepEqual(selected.choice,outgoing);

@@ -7,6 +7,8 @@ import { validRun } from './presentation.js';
 import { ReplyStream, type HostProgress } from './reply-stream.js';
 import { workspaceCapability, workspaceId } from './workspace.js';
 import { matchesSelection, modelSelection } from './model-selection.js';
+import { verifiedLink } from './workbench-link.js';
+import { currentLink, type WorkbenchTransport } from './workbench-input.js';
 import { conversationPreferences } from './conversation/preferences.js';
 
 /** The four mutations accepted by dcc-assistant-host's WebBridge. Never accept arbitrary native commands. */
@@ -18,6 +20,7 @@ export type HostIntent =
 
 export interface HostTransport {
   read(): Promise<ViewState>;
+  workbenchInput?: WorkbenchTransport;
   dictation?: DictationTransport;
   /** Read-only, scoped to a turn already observed in an authoritative snapshot. */
   readProgress?(sessionId: string, runKey: string, attempt?: number): Promise<HostProgress | null>;
@@ -57,10 +60,13 @@ function nativeView(client: AssistantClient, surface: string, initial: HostAppea
   const matches = (host: HostAppearance) => hostPolicy(host.id)?.id === surface;
   if (value.host && !matches(value.host)) return offline();
   const appearance = value.host ?? (initial && matches(initial) ? initial : undefined);
+  const link = !sessionId && !pending && !sessions.length
+    ? verifiedLink(value.workbench, client.instanceId, surface) : undefined;
   const messages = sessionId ? value.messages.filter(message => message && identifier(message.id) &&
     (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string') : [];
   return {
     connected: true, instanceId: client.instanceId, host: {...appearance, id: surface},
+    ...(link ? {workbench:link} : {}),
     preferences: conversationPreferences(value.preferences),
     agent, sessions, sessionId: sessionId ?? undefined, messages, pending: pending ?? undefined,
     composer: sessionId ? composerCapabilities(value.composer, client.instanceId) : undefined,
@@ -260,6 +266,18 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       ? {type:'send', sessionId, text} : {type:'send', sessionId, text, context}, mode),
     cancel: (id, sessionId, runKey) => dispatch(id, {type:'cancel', sessionId, runKey}),
   };
+  if (typeof bridge.workbenchInput === 'function') {
+    const send = bridge.workbenchInput.bind(bridge);
+    client.workbenchInput = async request => {
+      const binding = snapshot.workbench;
+      if (!binding || closed || writing || !currentLink(client, binding) ||
+          request.port !== binding.port || request.webSha256 !== binding.webSha256 ||
+          request.version !== binding.version) throw new Error('Workbench connection changed');
+      const result = await send(request);
+      if (closed || !currentLink(client, binding)) throw new Error('Stale workbench reply');
+      return result;
+    };
+  }
   if (typeof bridge.postRunInput === 'function') {
     client.submitRunInput = async (id, sessionId, run, body) =>
       dispatch(id, {type:'runInput', request:runInputRequest(sessionId, run, body)});

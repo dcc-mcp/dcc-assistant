@@ -1,6 +1,7 @@
 import './embedded-web-compat.js';
 import { createRoot } from 'react-dom/client';
 import { Assistant } from './Assistant.js';
+import { DesktopWorkbench } from './DesktopWorkbench.js';
 import { assistantMounts } from './mount.js';
 export type { HostIntent, HostMountOptions, HostTransport, HostTransport as AssistantHostTransport } from './native-client.js';
 export type { HostProgress } from './reply-stream.js';
@@ -173,9 +174,9 @@ export {
   applyThemeInstant,
 } from './viewport-input.js';
 export type { DccRemoteInputEvent, ViewportRectLike } from './viewport-input.js';
-export const { mountAssistant, mountHostAssistant } = assistantMounts((container, client) => {
+export const { mountAssistant, mountHostAssistant } = assistantMounts((container, client, native) => {
   const root = createRoot(container);
-  root.render(<Assistant client={client} />);
+  root.render(native && client ? <DesktopWorkbench client={client} /> : <Assistant client={client} />);
   return () => root.unmount();
 });
 

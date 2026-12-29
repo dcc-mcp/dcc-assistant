@@ -1,6 +1,7 @@
 "use client";
 
 import { FocusChat } from '../conversation/FocusChat.js';
+import { AttachmentDropHint, useAttachmentDropZone } from '../conversation/AttachmentDropZone.js';
 import { FocusComposer, FocusToolbar } from '../conversation/FocusComposer.js';
 import { FocusArtPortrait } from '../conversation/FocusArtPortrait.js';
 
@@ -106,7 +107,7 @@ export interface AgentThreadProps {
   /** Optional host-owned context, attachment handling and send glyph. */
   composerContent?: ReactNode;
   onPaste?: ComponentProps<typeof ComposerPrimitive.Input>['onPaste'];
-  onDrop?: ComponentProps<typeof ComposerPrimitive.Root>['onDrop'];
+  onFiles?: (files: File[]) => void;
   sendContent?: ReactNode;
   onSend: (content: string) => Promise<void>;
   /** An accepted supplement may clear only the unchanged draft. */
@@ -385,12 +386,16 @@ function useComposerLayout() {
 }
 
 export function AgentThread({
-  composerContent, composerActions, sendContent, onPaste, onDrop, onRunInput, homeActions, projectBar, modelPicker,
+  composerContent, composerActions, sendContent, onPaste, onFiles, onRunInput, homeActions, projectBar, modelPicker,
   mode = "simple", activityDisplay, messages, pending, enabled, inputEnabled = enabled, onSend, onCancel, controls, targets, skills, emptyState,
   assistantIdentity, formatTime, renderAssistantExtension, status, inputId, sendId, labels, composerBehavior, sessionId, runBusy = true,
 }: AgentThreadProps) {
   const text = { ...english, ...labels };
   const {thread, form, brief} = useComposerLayout();
+  const dropping = useAttachmentDropZone(thread, {
+    enabled: inputEnabled && !pending && !!onFiles,
+    onFiles: files => onFiles?.(files),
+  });
   const placeholder = brief && text.briefPlaceholder ? text.briefPlaceholder : text.placeholder;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const content = useThreadMessages({messages, pending, sessionId, runBusy});
@@ -431,16 +436,6 @@ export function AgentThread({
               if (draft.trim()) void onRunInput(draft).then(accepted => {
                 if (accepted && composer.getState().text === draft) composer.setText('');
               });
-            }}
-            onDragOver={event => {
-              if (!event.dataTransfer.types.includes('Files')) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = inputEnabled && onDrop ? 'copy' : 'none';
-            }}
-            onDrop={event => {
-              if (!event.dataTransfer.files.length) return;
-              event.preventDefault();
-              if (inputEnabled) onDrop?.(event);
             }}>
             <FocusComposer boxClassName="dc-composer-frame" disabled={!inputEnabled && !pending}
               context={projectBar} layered={!!projectBar}
@@ -488,6 +483,7 @@ export function AgentThread({
           </div>
         </ThreadPrimitive.Viewport>
       </FocusChat>
+      <AttachmentDropHint active={dropping} />
     </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   </Presentation.Provider>;
