@@ -145,11 +145,13 @@ export function Assistant({client, motionPreference}: {
   };
   const [speakingIn, setSpeakingIn] = useState<string>();
   const recording = speakingIn === scope;
+  const [preparing, setPreparing] = useState(false);
   const [firstSession] = useState(() => new FirstSession());
   useEffect(() => {
     if (panel === 'conversation' && !busy && !interrupted && !pendingRecovery &&
         firstSession.claim(client, view)) {
-      void run({kind:'create'}).catch(noop);
+      setPreparing(true);
+      void run({kind:'create'}).catch(noop).finally(() => setPreparing(false));
     }
   }, [client, view, panel, busy, interrupted, pendingRecovery, firstSession]);
   const enabled = !!session && view.canSend && !busy && !pending && !recording && !supplementBusy;
@@ -180,8 +182,19 @@ export function Assistant({client, motionPreference}: {
     ? <AgentProjectPicker selectedName={mode === 'coding' ? workspace.selected?.label : undefined} disabled={locked}
         labels={{choose:'选择项目', change:'更换工作区', clear:'移除工作区'}}
         onChoose={client?.chooseWorkspace && (() => {
-          if (mode !== 'coding') chooseMode('coding');
-          void run({kind:'chooseWorkspace'}).catch(noop);
+          const previousMode = mode;
+          const previousWorkspaceId = workspace.selected?.id;
+          const expectedInstance = view.instanceId;
+          const expectedAgent = view.agent?.id;
+          const expectedSession = session.id;
+          void run({kind:'chooseWorkspace'}).then(() => {
+            if (previousMode === 'coding' || !client) return;
+            const latest = scoped(client, client.getSnapshot());
+            if (!latest.connected || latest.instanceId !== expectedInstance ||
+                latest.agent?.id !== expectedAgent || latest.sessionId !== expectedSession) return;
+            const nextWorkspaceId = latest.workspace?.supported ? latest.workspace.selected?.id : undefined;
+            if (nextWorkspaceId && nextWorkspaceId !== previousWorkspaceId) chooseMode('coding');
+          }).catch(noop);
         })}
         onClear={client?.clearWorkspace && mode === 'coding' && workspace.selected ? () =>
           void run({kind:'clearWorkspace', workspaceId: workspace.selected!.id}).catch(noop) : undefined} />
@@ -223,7 +236,9 @@ export function Assistant({client, motionPreference}: {
           <h2 className="cm-title-button" tabIndex={-1} ref={heading}>{displayName}</h2>
           <PanelIdentity key={scope} title={displayName} session={session?.title ?? undefined}
             host={view.connected ? targetName + ' · ' + view.instanceId.slice(0, 8) : undefined}
-            portrait={!custom && view.agent?.id === 'dcc-assistant' && !view.agent.profile && !pending
+            portrait={!custom && view.agent?.id === 'dcc-assistant' &&
+              !view.agent.profile && !view.agent.skin && !view.agent.avatar &&
+              !pending && profile === 'classic'
               ? <span className="dc-focus-avatar" aria-hidden><FocusArtPortrait /></span>
               : portrait(40, !!session && visible.conversation)}
             connected={view.connected} status={!pending ? label : undefined}
@@ -295,7 +310,7 @@ export function Assistant({client, motionPreference}: {
         })}
         onCancel={() => run({kind:'cancel'}).catch(noop)} onDraftApplied={()=>setRecovered(undefined)} controls={undefined}
         emptyLabel={view.connected ? session ? '今天想做什么？'
-          : view.canCreate && !view.sessions.length && !restorable && !visibleError ? '正在准备对话…' : '选择或新建会话'
+          : preparing && !restorable && !visibleError ? '正在准备对话…' : '选择或新建会话'
           : '未连接宿主 · 发送已停用'} />
     </section>}
   </AgentWorkspace>;

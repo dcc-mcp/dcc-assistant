@@ -257,10 +257,11 @@
 .dc-focus-workbench :is([data-measure="compact"],[data-measure="narrow"]) .dcc-home-shortcuts [data-home-shortcut] span,
 .dc-focus-workbench :is([data-measure="compact"],[data-measure="narrow"]) .dc-instance-chip small,
 .dc-focus-workbench [data-measure="narrow"] .dc-panel-model > svg,
-.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-bound-context,
+.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-instance-chip,
 .dc-focus-workbench [data-inline="true"] .dc-composer-pet,
 .dc-focus-workbench [data-short="true"] .dcc-home-art,
 .dc-focus-workbench [data-short="true"] .dc-composer-pet { display: none; }
+.dc-focus-workbench [data-inline="true"] .dc-focus-composer .dc-bound-context { min-height: 0; padding-block: 0; gap: 4px; }
 .dc-focus-workbench [data-measure="compact"] .dcc-home-shortcuts button { min-width: 32px; }
 .dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts button { padding-inline: 4px; font-size: 12px; }
 .dc-focus-workbench [data-measure="regular"] .dcc-home-shortcuts [data-home-shortcut]:not([data-home-shortcut="inspect"]) span { display:none; }

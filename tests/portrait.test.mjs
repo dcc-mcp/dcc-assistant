@@ -451,3 +451,26 @@ test('host-approved raster overrides every state, while avatar URLs and SVG are 
     assert.doesNotMatch(html, /example.invalid|PRIVATE|<img [^>]*src="(?:https:|file:)/);
   }
 });
+
+test('skin selector overrides stock focus artwork in both idle and pending states', () => {
+  for (const patch of [{}, {pending}]) {
+    const html = render({agent: {id: 'dcc-assistant', skin: 'fold'}, ...patch});
+    const header = html.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
+    assert.match(header, /data-profile="fold"/);
+    assert.doesNotMatch(header, /dc-focus-avatar/);
+  }
+  const stock = render({agent: {id: 'dcc-assistant'}});
+  const stockHeader = stock.match(/class="dc-dialog-identity".*?<\/header>/s)?.[0] ?? '';
+  assert.match(stockHeader, /dc-focus-avatar/);
+});
+
+test('reconnect snapshot rejected for auto-create shows session selection label', () => {
+  const html = render({
+    sessionId: undefined,
+    sessions: [],
+    canCreate: true,
+    previousSessionId: 'prior-session',
+  });
+  assert.match(html, /选择或新建会话/);
+  assert.doesNotMatch(html, /正在准备对话/);
+});

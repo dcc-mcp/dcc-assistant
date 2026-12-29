@@ -57,3 +57,9 @@ test('the shell exposes popovers, adapts to the panel width and preserves touch 
   assert.match(css, /min-inline-size: var\(--dc-composer-target\);\s*min-block-size: var\(--dc-composer-target\)/);
   assert.doesNotMatch(css, /\b\d+vw\b|\bzoom:|@media\s*\((?:min|max)-width:/);
 });
+
+test('inline mode hides the decorative host chip instead of project controls', async () => {
+  const css = await readFile(new URL('../src/focus-panel.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\[data-inline="true"\][^{]*\.dc-bound-context\s*\{[^}]*display:\s*none/);
+  assert.match(css, /\[data-inline="true"\][^{]*\.dc-instance-chip/);
+});

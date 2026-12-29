@@ -143,8 +143,9 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
       ? message.context.attrs.display_id : message.context?.app,
   })), [messages]);
 
+  const inspectBlocked = !!emptyPrompt && !!skill && skill !== emptyPrompt.skill;
   const inspect = emptyPrompt && (() => {
-    if (!canSubmit || outgoing || pending || (skill && skill !== emptyPrompt.skill)) return;
+    if (!canSubmit || outgoing || pending || inspectBlocked) return;
     const question = files.length
       ? `${emptyPrompt.text} 如果这一轮附有文件或参考图，也请说明你从附件读到了什么。`
       : emptyPrompt.text;
@@ -154,6 +155,7 @@ export default function CueMeshThread({ mode, activityDisplay, messages, pending
   return <AgentThread mode={mode} activityDisplay={activityDisplay} composerBehavior={composerBehavior} messages={display} pending={pending}
     projectBar={project} modelPicker={modelPicker}
     homeActions={sessionId && !hasAlert && <NewTaskActions disabled={!canSubmit || !!outgoing || !!pending}
+      inspectDisabled={inspectBlocked}
       onInspect={inspect} inspectLabel={emptyPrompt?.label}
       acceptsImages={!!composer?.capabilities.imageBytes} />}
     sessionId={sessionId} runBusy={!hasAlert && isBusyState(state)}

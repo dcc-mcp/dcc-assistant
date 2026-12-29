@@ -21,6 +21,7 @@ test('the first session belongs only to a fresh, empty, authorized grant', () =>
   assert.equal(gate.claim(client, {...initial, agent:{id:'other'}}), false);
   assert.equal(gate.claim(client, initial), true);
   assert.equal(gate.claim(client, {...initial}), false, 'polling and remount callbacks never duplicate a create');
+  assert.equal(new FirstSession().claim(client, {...initial}), false, 'remounting with the same client never retries an unknown outcome');
   assert.equal(gate.claim(client, {...initial, connected:false}), false);
   assert.equal(gate.claim(client, initial), false, 'a reconnect cannot retry a request with an unknown outcome');
 });

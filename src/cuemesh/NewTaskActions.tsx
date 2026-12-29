@@ -9,8 +9,8 @@ const examples = [
 ] as const;
 
 /** Local prompts edit the active draft only. The read shortcut is an explicit scoped send. */
-export function NewTaskActions({disabled, onInspect, inspectLabel, acceptsImages}: {
-  disabled: boolean; onInspect?: () => void; inspectLabel?: string; acceptsImages: boolean;
+export function NewTaskActions({disabled, inspectDisabled, onInspect, inspectLabel, acceptsImages}: {
+  disabled: boolean; inspectDisabled?: boolean; onInspect?: () => void; inspectLabel?: string; acceptsImages: boolean;
 }) {
   const {composer} = useAui();
   const [expanded, setExpanded] = useState(false);
@@ -33,7 +33,7 @@ export function NewTaskActions({disabled, onInspect, inspectLabel, acceptsImages
     id:'reference', label:'参考图建模', disabled,
     onChoose:() => prepare('请根据我添加的参考图分析主要形体和比例，先给出建模方案与多视角检查步骤。'),
   });
-  if (onInspect && inspectLabel) actions.push({id:'inspect', label:inspectLabel, disabled, onChoose:onInspect});
+  if (onInspect && inspectLabel) actions.push({id:'inspect', label:inspectLabel, disabled: disabled || !!inspectDisabled, onChoose:onInspect});
   actions.push({id:'plan', label:'规划项目', disabled,
     onChoose:() => prepare('先帮我规划制作步骤，列出每一步的依赖、验收方式和撤销方案。')});
   return <div className="dcc-home-actions" onKeyDown={event => {
