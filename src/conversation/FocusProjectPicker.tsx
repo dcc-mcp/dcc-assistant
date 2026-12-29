@@ -35,6 +35,7 @@ export interface FocusProjectPanelProps {
 const defaults = {
   choose: '选择项目', change: '更换工作区', search: '搜索项目', placeholder: '搜索项目…',
   browse: '添加本地文件夹…', recent: '最近项目', empty: '没有匹配的项目', clear: '取消选择',
+  selectedFallback: '已选工作区',
 };
 
 /** Desktop owns its native overlay, translated labels, path form and workspace actions. */
@@ -223,10 +224,17 @@ function EmbeddedPanel({ id, label, anchor, close, last, children }: FocusProjec
 
 // The embedded host supplies handles and public display names. Paths, including
 // those copied into the search box, cannot become selectable project records.
-function publicProject(project: FocusProject | null | undefined): project is FocusProject {
+function validProjectId(project: FocusProject | null | undefined): project is FocusProject {
   return !!project && typeof project.id === 'string' && !!project.id.trim() &&
-    typeof project.label === 'string' && !!project.label.trim() &&
-    !/[\\/\u0000-\u001f\u007f]/u.test(project.id) && !/[\\/:\u0000-\u001f\u007f]/u.test(project.label);
+    !/[\\/\u0000-\u001f\u007f]/u.test(project.id);
+}
+
+function publicLabel(label: unknown): label is string {
+  return typeof label === 'string' && !!label.trim() && !/[\\/:\u0000-\u001f\u007f]/u.test(label);
+}
+
+function publicProject(project: FocusProject | null | undefined): project is FocusProject {
+  return validProjectId(project) && publicLabel(project.label);
 }
 
 export function matchingProjects(recent: FocusProjectPickerProps['recent'], query: string) {
@@ -300,7 +308,10 @@ function ProjectChoices({ selected, recent, onSelect, onBrowse, onClear, desktop
 /** The selection is controlled by the host. No optimistic project change or automatic browsing. */
 export function FocusProjectPicker(props: PickerProps) {
   const { desktop, disabled, onSelect, onBrowse, onClear } = props;
-  const selected = desktop || publicProject(props.selected) ? props.selected : null;
+  const selected = desktop ? props.selected
+    : !validProjectId(props.selected) ? null
+    : publicLabel(props.selected.label) ? props.selected
+    : { id: props.selected.id, label: defaults.selectedFallback };
   const labels = desktop?.labels ?? defaults;
   const localAnchor = useRef<HTMLButtonElement>(null);
   const anchor = desktop?.anchor ?? localAnchor;

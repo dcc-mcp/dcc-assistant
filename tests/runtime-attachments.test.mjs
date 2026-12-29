@@ -32,6 +32,10 @@ test('quota changes are checked after reading files and before the send',async()
 test('legacy single image support remains bounded and a zero or malformed cap cannot enable uploads',()=>{
   assert.equal(attachmentLimits(base).maxImages,1);
   assert.equal(attachmentLimits(base).maxAttachments,8);
+  assert.equal(attachmentLimits(base).totalAttachmentBytes,undefined);
+  const legacyLarge={...base,attachmentBytes:16*1024*1024};
+  const largeText=new File([new Uint8Array(13*1024*1024).fill(65)],'large.txt',{type:'text/plain'});
+  assert.equal(acceptFiles([largeText],[],legacyLarge).error,undefined);
   assert.equal(acceptFiles([picture(1),picture(2)],[],base).files.length,1);
   for (const value of [0,-1,null,'4',3.5,Infinity]) {
     assert.equal(acceptFiles([picture(1)],[],{...caps,maxImages:value}).files.length,0);

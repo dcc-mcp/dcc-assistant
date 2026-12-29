@@ -42,7 +42,15 @@ test('filtering uses only public names, preserves distinct same-name handles and
   }
   assert.deepEqual(matchingProjects([null, {}, { id: '', label: 'Name' }, {id: 'opaque', label: ' '}], ''), []);
   const markup = render(h(FocusProjectPicker, { selected: { id: 'hidden', label: 'C:\\private' }, onClear: unexpected }));
-  assert.doesNotMatch(markup, /private|hidden"|更换工作区|移除工作区/);
+  assert.doesNotMatch(markup, /private|hidden"/);
+  assert.match(markup, /已选工作区/);
+  assert.match(markup, /移除工作区/);
+  const colonLabel = render(h(FocusProjectPicker, { selected: { id: 'workspace-12', label: 'Atlas: v2' }, onClear: unexpected }));
+  assert.doesNotMatch(colonLabel, /Atlas: v2|workspace-12|disabled/);
+  assert.match(colonLabel, /已选工作区/);
+  assert.match(colonLabel, /移除工作区/);
+  const badId = render(h(FocusProjectPicker, { selected: { id: 'C:\\bad', label: 'Atlas' }, onClear: unexpected }));
+  assert.doesNotMatch(badId, /C:\\bad|更换工作区|移除工作区/);
 });
 
 test('the panel uses the available side and clips within the mounted viewport exactly once at Qt zoom', () => {

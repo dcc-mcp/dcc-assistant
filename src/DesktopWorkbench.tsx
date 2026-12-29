@@ -52,8 +52,8 @@ export function DesktopWorkbench({client}: {client: AssistantClient}) {
   const [retained, setRetained] = useState<WorkbenchBinding>();
   useEffect(() => {
     if (link && link !== retained) setRetained(link);
-    else if (view.connected && !link && view.sessionId && retained) setRetained(undefined);
-  }, [link,retained,view.connected,view.sessionId]);
+    else if (view.connected && !link && retained) setRetained(undefined);
+  }, [link, retained, view.connected]);
   const active = link ?? retained;
   if (!active || active.instanceId !== client.instanceId || view.sessionId) return <Assistant client={client} />;
   return <section className="dc-desktop-panel" aria-label="DCC Buddy">

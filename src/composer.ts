@@ -69,7 +69,9 @@ export function attachmentLimits(caps: Pick<ComposerCapabilities, 'maxAttachment
   return {
     maxAttachments,
     maxImages: Math.min(maxAttachments, bound(caps.maxImages, 1, maxTransferFiles)),
-    totalAttachmentBytes: bound(caps.totalAttachmentBytes, maxTransferBytes, maxTransferBytes),
+    ...(caps.totalAttachmentBytes !== undefined && {
+      totalAttachmentBytes: bound(caps.totalAttachmentBytes, maxTransferBytes, maxTransferBytes),
+    }),
   };
 }
 export const maxTextPreview = 3000;
@@ -152,7 +154,8 @@ function fileError(file: File, files: readonly File[], caps: ComposerCapabilitie
   const limit = image ? caps.imageBytes : caps.attachmentBytes;
   if (!Number.isSafeInteger(limit) || limit <= 0) return image ? '当前宿主不支持参考图。' : '当前宿主不支持文件附件。';
   if (!file.size || file.size > limit) return `${image ? '参考图' : '文件'}不能为空，最大 ${fileSizeLabel(limit)}。`;
-  if (files.reduce((count, item) => count + item.size, 0) + file.size > limits.totalAttachmentBytes) {
+  if (limits.totalAttachmentBytes !== undefined &&
+      files.reduce((count, item) => count + item.size, 0) + file.size > limits.totalAttachmentBytes) {
     return `本轮附件合计不能超过 ${fileSizeLabel(limits.totalAttachmentBytes)}。`;
   }
 }
@@ -411,11 +414,16 @@ export function checkedTurn(text: string, context: TurnContext | undefined,
     attachments: attachments.map(item => checkedAttachment(item, limits)),
     skillIds: [...skillIds], referenceSessionIds: [...referenceSessionIds], ...handoffIds(current),
   };
-  let total = 0;
-  for (const item of checked.attachments) {
-    total += item.encoding === 'base64' ? binarySize(item.data) : utf8.encode(item.data).length;
-    if (total > Math.min(previousLimits.totalAttachmentBytes, currentLimits.totalAttachmentBytes)) {
-      throw new ComposerInputError('附件总大小超过运行时限制，请移除部分附件。');
+  const maxTotal = previousLimits.totalAttachmentBytes === undefined ? currentLimits.totalAttachmentBytes
+    : currentLimits.totalAttachmentBytes === undefined ? previousLimits.totalAttachmentBytes
+    : Math.min(previousLimits.totalAttachmentBytes, currentLimits.totalAttachmentBytes);
+  if (maxTotal !== undefined) {
+    let total = 0;
+    for (const item of checked.attachments) {
+      total += item.encoding === 'base64' ? binarySize(item.data) : utf8.encode(item.data).length;
+      if (total > maxTotal) {
+        throw new ComposerInputError('附件总大小超过运行时限制，请移除部分附件。');
+      }
     }
   }
   const workspace = checkedWorkspaceField(context.workspaceId);

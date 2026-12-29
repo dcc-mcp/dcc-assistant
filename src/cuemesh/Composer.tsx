@@ -322,7 +322,7 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
   const used = draft.files.reduce((bytes, file) => bytes + file.size, 0);
   const remaining = Math.max(0, limits.maxAttachments - count);
   const remainingImages = Math.max(0, Math.min(limits.maxImages - imageCount, remaining));
-  const full = remaining === 0 || used >= limits.totalAttachmentBytes;
+  const full = remaining === 0 || (limits.totalAttachmentBytes !== undefined && used >= limits.totalAttachmentBytes);
   const outgoing = draft.choice?.kind === 'target';
   const exchanges = hasExchanges(source);
   const referenceLabel = exchanges ? '引用会话或交接' : '引用会话';
@@ -496,7 +496,9 @@ export function ComposerAddMenu({source, draft, disabled}: MenuProps) {
       {menu === 'add' && <>
         {outgoing && <p>填写交接说明，最多 2048 字节。</p>}
         {!outgoing && <small className="dc-attachment-quota">
-          附件 {count}/{limits.maxAttachments} · {fileSizeLabel(used)} / {fileSizeLabel(limits.totalAttachmentBytes)}
+          附件 {count}/{limits.maxAttachments}{limits.totalAttachmentBytes !== undefined
+            ? ` · ${fileSizeLabel(used)} / ${fileSizeLabel(limits.totalAttachmentBytes)}`
+            : used > 0 ? ` · ${fileSizeLabel(used)}` : ''}
         </small>}
         <button type="button" disabled={fileDisabled} onClick={() => pick(files.current)}>
           <FilePlus2 size={15} /><span>从本机添加文件<small>{fileHint}</small></span>
