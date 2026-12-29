@@ -37,6 +37,8 @@ export interface HostTransport {
   clearWorkspace?(sessionId: string, workspaceId: string): Promise<void>;
 }
 export interface HostMountOptions {
+  /** A thin native kit waits for Desktop instead of showing a temporary standalone chat. */
+  linked?: boolean;
   /** Immutable application identity supplied by the verified native document bootstrap. */
   surface: string;
   appearance?: HostAppearance;
@@ -138,15 +140,19 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
   const schedule = () => {
     clearTimeout(timer);
     if (closed || writing || !listeners.size) return;
-    if (!snapshot.connected && doc?.visibilityState === 'hidden') return;
+    if (doc?.visibilityState === 'hidden') return;
     const delay = snapshot.connected ? replies.delay(snapshot, !!bridge.readProgress)
       : retryDelays[Math.max(0, failedReads - 1)];
     timer = setTimeout(() => void refresh('progress'), delay);
   };
   function visibilityChanged() {
-    if (closed || writing || snapshot.connected || !listeners.size) return;
+    if (closed || !listeners.size) return;
     clearTimeout(timer);
-    if (doc.visibilityState !== 'hidden') {
+    if (doc.visibilityState === 'hidden') {
+      abortRecorder();
+    } else if (!writing) {
+      // The agent continues on the service. Reconcile one complete snapshot,
+      // including grants and approvals, before resuming lightweight progress.
       failedReads = 0;
       void refresh();
     }
@@ -271,7 +277,7 @@ export function createHostClient(instanceId: string, bridge: HostTransport, opti
       listeners.add(notify);
       if (listeners.size === 1) {
         doc?.addEventListener?.('visibilitychange', visibilityChanged);
-        if (!writing && (snapshot.connected || doc?.visibilityState !== 'hidden')) void refresh();
+        if (!writing && doc?.visibilityState !== 'hidden') void refresh();
       }
       return () => {
         listeners.delete(notify);

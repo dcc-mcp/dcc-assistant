@@ -23,6 +23,14 @@
   line-height: 1.6;
   text-align: center;
 }
+.dc-connection-status { display: inline-flex; align-items: center; gap: var(--dcc-space-8, 8px); }
+.dc-desktop-link > [role=status] p, .dc-link-offline p {
+  margin: 0;
+  max-inline-size: 24em;
+  color: var(--dc-muted, currentColor);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
 .dc-desktop-link button { border: 1px solid currentColor; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .cm-workbench.dc-focus-workbench {
   --dcc-canvas: var(--dc-canvas);

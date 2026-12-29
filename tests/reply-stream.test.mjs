@@ -83,6 +83,30 @@ test('hidden offline panels are quiet and rediscover on reveal without parallel 
   assert.equal(reads,2);
 });
 
+test('hidden active turns resume with one full read and no replay or catch-up burst', async t => {
+  const doc = Object.assign(new EventTarget(), {visibilityState:'visible'});
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis,'document',previous);
+    else delete globalThis.document;
+  });
+  let full=0, partial=0, writes=0;
+  const {client, tick, stop} = await start(t, {
+    async read() { return ++full===1 ? current() : current({pending:undefined,canSend:true,canCancel:false}); },
+    async readProgress() { partial++; return frame; },
+    async dispatch() { writes++; },
+  });
+  doc.visibilityState='hidden'; doc.dispatchEvent(new Event('visibilitychange'));
+  await tick(60000);
+  assert.deepEqual([full,partial,writes],[1,0,0]);
+  doc.visibilityState='visible'; doc.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  assert.equal(client.getSnapshot().pending,undefined);
+  assert.deepEqual([full,partial,writes],[2,0,0]);
+  stop();
+});
+
 test('streams the real cumulative text before final history, with one read for quiet ticks', async t => {
   let full = 0;
   const values = [{text:'蓝'}, {}, {text:'蓝色△'}, {text:'蓝色△。',refresh:true}];
