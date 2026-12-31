@@ -76,6 +76,25 @@ test('plain text uses the real first fragment and exact terminal frame', () => {
   assert.match(final, /aria-label="copy"/);
 });
 
+test('successive single-character updates share a presentation slot even when the queue drains', () => {
+  for (const pace of [undefined, {drainWindowSeconds: 0.08, maxCharsPerSecond: 8000}]) {
+    const state = createSmoothRevealState();
+    let published = 0;
+    const times = [];
+    for (let frame = 0; frame < 125; frame++) {
+      const now = 8 * frame;
+      const step = stepSmoothReveal(state, now, '字'.repeat(frame + 1), published, pace);
+      if (step.emitCount === null) continue;
+      times.push(now);
+      published = step.emitCount;
+    }
+    assert.equal(times[0], 0);
+    assert.ok(times.length <= 20);
+    const final = stepSmoothReveal(state, 1100, '字'.repeat(125), published, pace);
+    assert.deepEqual(final, {emitCount: 125, done: true});
+  }
+});
+
 test('large bursts pace React commits and never exceed the delivered text', () => {
   const text = 'Maya scene inspection verified topology, shading and render layers. '.repeat(6);
   const state = createSmoothRevealState(0);
