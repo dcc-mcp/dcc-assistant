@@ -2,7 +2,8 @@ import { SessionDrafts, type DraftOwner } from './session-drafts.js';
 import { FocusProjectPicker } from './conversation/FocusProjectPicker.js';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CodeXml, Moon, Sun, Plus, Monitor, Cpu, ChevronDown } from 'lucide-react';
+import { CodeXml, Plus, Monitor, Cpu, ChevronDown } from 'lucide-react';
+import { AgentToolIcon } from '@auroraview/agent-ui/icons';
 import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
@@ -32,7 +33,7 @@ function ThemeButton() {
   return <button type="button" className="cm-icon dc-theme" title={label} aria-label={label} onClick={() => {
     applyThemeInstant(light ? 'dark' : 'light');
     setLight(!light);
-  }}>{light ? <Moon size={16} /> : <Sun size={16} />}</button>;
+  }}><AgentToolIcon name={light ? 'theme-moon' : 'theme-sun'} size={16} decorative /></button>;
 }
 
 const noop = () => {};

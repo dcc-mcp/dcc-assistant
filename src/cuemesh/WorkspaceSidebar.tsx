@@ -1,4 +1,5 @@
-import { MessageSquare, SquarePen, Search } from 'lucide-react';
+import { SquarePen, Search } from 'lucide-react';
+import { AgentToolIcon } from '@auroraview/agent-ui/icons';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Agent, Session } from '../client.js';
 
@@ -43,7 +44,7 @@ export default function WorkspaceSidebar({mainAgent, avatar, roleLabel, sessions
         {!visibleSessions.length && <p>{term ? '没有匹配的会话' : mainAgent ? '还没有对话' : '等待连接助手'}</p>}
         {visibleSessions.map((item) => <button type="button" key={item.id} disabled={locked}
           aria-current={sessionId === item.id ? 'page' : undefined} onClick={() => onSession(item.id)}>
-          <MessageSquare size={14} aria-hidden />
+          <AgentToolIcon name="chat" size={14} decorative />
           <span><strong title={item.title?.trim() || undefined}>{item.title?.trim() || '未命名对话'}</strong>
             <small>{formatDate(item.updated_at)}</small></span>
         </button>)}
