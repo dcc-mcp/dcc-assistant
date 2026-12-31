@@ -39,6 +39,11 @@ test('document previews expose only a label and require a host action to open', 
   const props = { name: 'Shot', path: 'internal/shot.blend', sizeBytes: 2048, previewText: '# Shot\n1\n2\n3\nEXCESS' };
   const preview = renderToStaticMarkup(h(DocumentPreviewCard, props));
   assert.match(preview, /data-testid="agent-file-artifact-card" data-kind="model3d"/);
+  for (const name of ['scene.hip', 'scene.hiplc', 'SCENE.HIPLC']) {
+    const card = renderToStaticMarkup(h(DocumentPreviewCard, {name}));
+    assert.match(card, /data-kind="model3d"/);
+    assert.match(card, /3D Asset/);
+  }
   assert.match(preview, /2.0 KB/);
   assert.doesNotMatch(preview, /EXCESS|internal\/|<button/);
   const active = renderToStaticMarkup(h(DocumentPreviewCard, {...props, compact: true, onOpen() {}}));
@@ -56,6 +61,7 @@ test('source badges use canonical DCC identities and keep unknown channel names 
   assert.equal(formatSourceBadge('Renderer Maya2026.1')?.dccApp, 'maya');
   assert.equal(formatSourceBadge('Render: Cinema 4D')?.dccApp, 'c4d');
   assert.equal(formatSourceBadge('community')?.dccApp, undefined);
+  assert.deepEqual(formatSourceBadge('community Maya 2025'), {dccApp:'maya', label:'Maya 面板同步'});
   assert.equal(formatSourceBadge('Maxwell')?.dccApp, undefined);
   assert.equal(formatSourceBadge('desktop'), null);
   assert.deepEqual(formatSourceBadge('feishu'), {label: '飞书同步'});

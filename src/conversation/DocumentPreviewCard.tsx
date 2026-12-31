@@ -11,7 +11,8 @@ interface DocumentPreviewCardProps {
 
 /** Only the host can open a file. Keep the routing path out of the public thumbnail. */
 export function DocumentPreviewCard({name, path, previewText, sizeBytes, compact, onOpen}: DocumentPreviewCardProps) {
-  const detected = detectFileArtifactKind(path || name);
+  // Houdini's limited-commercial scenes use the same presentation as .hip.
+  const detected = detectFileArtifactKind((path || name).replace(/\.hiplc$/i, '.hip'));
   const excerpt = !compact && previewText?.trim()
     ? previewText.split(/\r?\n/).map(line => line.replace(/^[#>*`|\s-]+/, '').trim()).filter(Boolean).slice(0, 4)
     : [];

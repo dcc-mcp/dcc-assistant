@@ -1,17 +1,20 @@
-import { exactDccKey, resolveDccMeta } from '@auroraview/agent-ui/icons-catalog';
+import { AGENT_DCC_CATALOG, exactDccKey, resolveDccMeta } from '@auroraview/agent-ui/icons-catalog';
 
 // A source may be a free-form label. Avoid matching "unity" inside "community"
 // or "max" inside "maxwell" while keeping embedded product names and versions.
-function sourceHost(source: string) {
-  const host = resolveDccMeta(source);
-  if (!host || exactDccKey(source)) return host;
-  const tokens = [host.id, host.name, host.shortName, ...host.aliases];
-  const match = tokens.some(token => {
-    if (token.length < 3) return false;
+const sourceLabels = AGENT_DCC_CATALOG.flatMap(host =>
+  [...new Set([host.id, host.name, host.shortName, ...host.aliases].map(name => name.toLowerCase()))]
+    .filter(token => token.length >= 3)
+    .map(token => ({ host, token })),
+).sort((a, b) => b.token.length - a.token.length)
+  .map(({ host, token }) => {
     const literal = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`\\b${literal}(?:\\d+(?:\\.\\d+)*)?\\b`, 'i').test(source);
+    return { host, pattern: new RegExp(`\\b${literal}(?:\\d+(?:\\.\\d+)*)?\\b`) };
   });
-  return match ? host : undefined;
+
+function sourceHost(source: string) {
+  const key = exactDccKey(source);
+  return key ? resolveDccMeta(key) : sourceLabels.find(({pattern}) => pattern.test(source))?.host;
 }
 
 export function formatSourceBadge(
