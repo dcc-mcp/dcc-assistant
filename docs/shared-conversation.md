@@ -36,8 +36,9 @@ node --test tests/conversation-renderer.test.mjs
 The argument is a local directory. No branch, remote or package registry is read.
 The snapshot includes the MIT license and a digest of sorted, LF-normalized filenames
 and contents. Review unexpected files manually. Desktop builds and snapshot tests
-do not require a sibling checkout. After editing the Desktop AuroraView adapter,
-refresh its local file dependency using the repository's normal clean install.
+do not require a sibling checkout. Both clients install `@auroraview/agent-ui`
+and `@auroraview/icons` from the public npm registry. Keep exact versions and
+lockfile integrity values aligned when updating these shared packages.
 
 ## One dialog across surfaces
 

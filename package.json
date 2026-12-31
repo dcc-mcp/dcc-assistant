@@ -1,7 +1,7 @@
 {
   "name": "@dcc-mcp/dcc-assistant",
   "description": "DCC Buddy conversation surface for Desktop and embedded DCC panels.",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -18,7 +18,8 @@
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
-    "@auroraview/agent-ui": "https://github.com/try-auroraview/auroraview-agent-ui/releases/download/v0.8.0/auroraview-agent-ui-0.8.0.tgz",
+    "@auroraview/agent-ui": "0.8.1",
+    "@auroraview/icons": "0.1.1",
     "lucide-react": "1.80.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
