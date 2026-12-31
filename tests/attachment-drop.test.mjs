@@ -113,6 +113,37 @@ test('a late entry cannot jump to another draft, follow a new session or outlive
   assert.deepEqual(batches, [[file]]);
 });
 
+test('an accepted drop survives a busy interval and respects the latest draft permissions', async t => {
+  const { fire, batches, update } = mount(t);
+  const file = new File(['pending'], 'clip.mov');
+  const delivered = [];
+  let rejected = 0;
+  function pendingDrop() {
+    let complete;
+    fire('drop', { types: ['Files'], items: [{
+      kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => ({
+        isFile: true, file(success) { complete = success; },
+      }),
+    }] });
+    return () => act(async () => complete(file));
+  }
+
+  update({ owner: 'draft', onUnavailable: () => rejected++ });
+  const first = pendingDrop();
+  update({ enabled: false });
+  update({ enabled: true, onFiles: files => delivered.push(files) });
+  await first();
+  assert.deepEqual(batches, []);
+  assert.deepEqual(delivered, [[file]]);
+  assert.equal(rejected, 0);
+
+  const second = pendingDrop();
+  update({ enabled: false });
+  await second();
+  assert.deepEqual(delivered, [[file]]);
+  assert.equal(rejected, 1);
+});
+
 test('one ordered batch preserves same-name pictures and ordinary files without reading duplicate items', t => {
   const { fire, active, batches, states } = mount(t);
   assert.equal(active(), false);
