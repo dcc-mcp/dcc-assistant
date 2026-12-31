@@ -70,7 +70,7 @@ test('blocks respect run, session, attempt, retirement, approval and legacy clea
   assert.doesNotMatch(paint({messages:[{...message,blocks:[]}]}),/PRIVATE|dc-gallery/);
   const held=paint({pending:{...pending,blocks:records},runBusy:false});
   assert.match(held,/Finished/);
-  assert.doesNotMatch(held,/PRIVATE|Inspect|Other|dc-activity-dots/);
+  assert.doesNotMatch(held,/PRIVATE|Inspect|Other|av-agent-dots/);
 });
 
 test('ordinary prose stays text, malformed records never become tools or fetch paths, and image budgets span groups',()=>{

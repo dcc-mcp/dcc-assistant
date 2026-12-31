@@ -4,6 +4,11 @@
  * Shared across Desktop (Tauri), Web, Mobile, and docked DCC AuroraView panels.
  */
 
+export {
+  clientPointToImageNormalized as toNormalizedViewportCoords,
+  type AgentViewportBoxRect as ViewportRectLike,
+} from '@auroraview/agent-ui/live-viewport';
+
 export interface DccRemoteInputEvent {
   kind: 'click' | 'dblclick' | 'rightclick' | 'drag' | 'wheel' | 'key' | 'text';
   nx?: number;
@@ -25,24 +30,6 @@ export const VIEWPORT_MAX_ZOOM = 3.0;
 export function clampViewportZoom(next: number): number {
   if (!Number.isFinite(next)) return 1;
   return Math.round(Math.min(VIEWPORT_MAX_ZOOM, Math.max(VIEWPORT_MIN_ZOOM, next)) * 100) / 100;
-}
-
-export interface ViewportRectLike {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-export function toNormalizedViewportCoords(
-  clientX: number,
-  clientY: number,
-  rect: ViewportRectLike,
-): { nx: number; ny: number } | null {
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const nx = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-  const ny = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-  return { nx, ny };
 }
 
 /**

@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { StreamStatus } from '../.test-build/conversation/Reply.js';
+import { AgentActivityDots } from '@auroraview/agent-ui/streaming-cards';
+import { formatSourceBadge } from '../.test-build/conversation/sourceBadge.js';
+import { AGENT_DCC_CATALOG } from '@auroraview/agent-ui/icons-catalog';
+import { clientPointToImageNormalized } from '@auroraview/agent-ui/live-viewport';
+import { toNormalizedViewportCoords } from '../.test-build/viewport-input.js';
+import { DocumentPreviewCard } from '../.test-build/conversation/DocumentPreviewCard.js';
 import { AgentThread } from '../.test-build/agent-ui/thread.js';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -13,15 +19,46 @@ test('stream status has one live label and a continuous, motion-safe indicator',
   const html = renderToStaticMarkup(h(StreamStatus, { label: '正在回复' }));
   assert.equal(html.match(/role="status"/g)?.length, 1);
   assert.equal(html.match(/正在回复/g)?.length, 1);
-  assert.match(html, /class="dc-activity-dots" data-size="regular" aria-hidden="true">(<span><\/span>){3}<\/span>/);
-  const css = await readFile(new URL('../src/conversation/activity-dots.css', import.meta.url), 'utf8');
-  assert.match(css, /prefers-reduced-motion: no-preference/);
-  assert.match(css, /forced-colors: none/);
-  assert.match(css, /dc-activity-wave 1200ms ease-in-out infinite/);
-  assert.match(css, /animation-delay: -300ms/);
-  assert.match(css, /animation-delay: -150ms/);
-  assert.doesNotMatch(css, /steps\(|#[\da-f]{3,8}\b/i);
-  assert.match(css, /background: currentColor/);
+  assert.ok(html.includes(renderToStaticMarkup(h(AgentActivityDots))));
+  assert.equal(html.match(/class="av-agent-dot" aria-hidden="true"/g)?.length, 3);
+  const css = await readFile(new URL(import.meta.resolve('@auroraview/agent-ui/streaming-cards.css')), 'utf8');
+  assert.match(css, /prefers-reduced-motion: reduce[^}]*\.av-agent-dot[^}]*animation: none/);
+  const overrides = await readFile(new URL('../src/conversation/activity-dots.css', import.meta.url), 'utf8');
+  assert.match(overrides, /forced-colors: active[^}]*animation: none[^}]*CanvasText/);
+  assert.doesNotMatch(overrides, /@keyframes/);
+});
+
+test('the host coordinate entry delegates to the SDK and keeps invalid rectangles inert', () => {
+  assert.equal(toNormalizedViewportCoords, clientPointToImageNormalized);
+  const rect = {left: 10, top: 15, width: 100, height: 80};
+  assert.deepEqual(toNormalizedViewportCoords(60, 122, rect), {nx: 0.5, ny: 1});
+  assert.equal(toNormalizedViewportCoords(60, 22, {...rect, width: 0}), null);
+});
+
+test('document previews expose only a label and require a host action to open', () => {
+  const props = { name: 'Shot', path: 'internal/shot.blend', sizeBytes: 2048, previewText: '# Shot\n1\n2\n3\nEXCESS' };
+  const preview = renderToStaticMarkup(h(DocumentPreviewCard, props));
+  assert.match(preview, /data-testid="agent-file-artifact-card" data-kind="model3d"/);
+  assert.match(preview, /2.0 KB/);
+  assert.doesNotMatch(preview, /EXCESS|internal\/|<button/);
+  const active = renderToStaticMarkup(h(DocumentPreviewCard, {...props, compact: true, onOpen() {}}));
+  assert.match(active, /agent-artifact-open-btn/);
+  assert.doesNotMatch(active, /dc-document-excerpt|internal\//);
+});
+
+test('source badges use canonical DCC identities and keep unknown channel names intact', () => {
+  for (const product of AGENT_DCC_CATALOG) {
+    assert.equal(formatSourceBadge(product.name)?.dccApp, product.id);
+    assert.equal(formatSourceBadge(product.id + '-2026.1')?.dccApp, product.id);
+  }
+  assert.deepEqual(formatSourceBadge('local-HoudiniFX-02', 'SideFX Houdini'), {dccApp: 'houdini', label: 'Houdini 当前面板'});
+  assert.equal(formatSourceBadge('gaeaea')?.dccApp, 'gaea');
+  assert.equal(formatSourceBadge('Renderer Maya2026.1')?.dccApp, 'maya');
+  assert.equal(formatSourceBadge('Render: Cinema 4D')?.dccApp, 'c4d');
+  assert.equal(formatSourceBadge('community')?.dccApp, undefined);
+  assert.equal(formatSourceBadge('Maxwell')?.dccApp, undefined);
+  assert.equal(formatSourceBadge('desktop'), null);
+  assert.deepEqual(formatSourceBadge('feishu'), {label: '飞书同步'});
 });
 
 const picture = { name: 'Panel <A>', mimeType: 'image/png',
@@ -100,7 +137,7 @@ test('the running label belongs to the host before and after the first fragment'
 test('inactive status keeps the text, and hidden pages do not run the busy indicator', async () => {
   const paused=renderToStaticMarkup(h(StreamStatus,{label:'正在等待',busy:false}));
   assert.match(paused,/正在等待/);
-  assert.doesNotMatch(paused,/dc-activity-dots/);
+  assert.doesNotMatch(paused,/av-agent-dots/);
   const previous=Object.getOwnPropertyDescriptor(globalThis,'document');
   try {
     Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});

@@ -9,6 +9,16 @@ const image = {name:'Frame <A>',mimeType:'image/png',
   data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
 const paint=(turns,props={})=>renderToStaticMarkup(h(PersonalWorkbenchThread,{turns,...props}));
 
+test('the personal workbench uses read-only file artifact cards and the shared source badge', () => {
+  const html = paint([{id:'1', userText:'Brief', source:'HoudiniFX', replyMarkdown:'OK',
+    documents:[{id:'a', name:'scene.blend', previewText:'# Shot 04\nAnimation', sizeBytes:1024}]}],
+    {currentSurface:'houdini-2026'});
+  assert.match(html, /Houdini 当前面板/);
+  assert.match(html, /data-testid="agent-file-artifact-card" data-kind="model3d"/);
+  assert.match(html, /Shot 04/);
+  assert.doesNotMatch(html, /agent-artifact-open-btn/);
+});
+
 test('both sides of the workbench preserve only public images, including image-only turns',()=>{
   const turns=toPersonalTurns([
     {id:'u',role:'user',content:'',images:[{...image,path:'PRIVATE'}]},
@@ -69,9 +79,12 @@ test('the scoped stylesheet ships actual gallery, preview, focus and narrow layo
   for(const part of ['.dc-gallery[data-columns="2"]','.dc-preview[open]','.dc-thumb','.dc-preview .dc-stage[data-zoom="true"]','.dc-gallery :focus-visible','.dc-copy']) {
     assert.ok(css.includes('.dcc-personal-workbench '+part),part);
   }
-  assert.match(css,/\.dcc-personal-workbench \.dc-activity-dots > span/);
-  assert.match(css,/@keyframes dc-activity-wave/);
-  assert.doesNotMatch(css,/^\s*\.dc-activity-dots/m);
+  assert.match(css,/\.dcc-personal-workbench \.av-agent-dots > \.av-agent-dot/);
+  assert.match(css,/\.dcc-personal-workbench \.av-artifact-card/);
+  assert.match(css,/\.dcc-personal-workbench \.dc-document-excerpt/);
+  assert.match(css,/@keyframes av-agent-dot-pulse/);
+  assert.match(css,/prefers-reduced-motion:\s*reduce[^}]*\.dcc-personal-workbench \.av-agent-dot[^}]*animation:\s*none/);
+  assert.doesNotMatch(css,/^\s*\.av-agent-dots?\b|\.av-agent-streaming-card\b/m);
   assert.match(css,/@container \(max-width: 380px\)/);
 });
 

@@ -5,7 +5,8 @@ import { AssistantPersona } from '../../src/brand/AssistantPersona.js';
 import type { PersonaProps, PersonaState } from '../../src/conversation/Persona.js';
 import { motionFor } from './motion/index.js';
 import { assistantProfile, assistantRole, buddyDisplayName, personaLabels, personaState, type AssistantProfile, type PortraitPending, type RunOutcome } from '../../src/brand/portrait.js';
-import { BookOpen, ChevronDown, Link2, PanelLeft, PanelRight } from 'lucide-react';
+import { BookOpen, ChevronDown, Link2 } from 'lucide-react';
+import { DockLeftIcon, DockRightIcon } from '@auroraview/icons/ui';
 
 /** Only visible stream progress crosses this boundary. Historical steps cannot activate a pet. */
 interface StreamProgress {
@@ -91,7 +92,7 @@ export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, s
         actions={<>
           <button type="button" onClick={onToggleSidebar} disabled={!onToggleSidebar}
             aria-expanded={!sidebarCollapsed} title={sideLabel} aria-label={'对话 · ' + sideLabel}>
-            <PanelLeft size={16} aria-hidden />
+            <DockLeftIcon size={16} decorative />
             <span className="dcc-action-caption">对话</span>
             {instanceCount > 0 && <span className="dcc-instance-count">{instanceCount}</span>}
           </button>
@@ -106,7 +107,7 @@ export function PersonalWorkbenchHeader({agentDisplayName: savedName, agentId, s
           </button>
           <button type="button" onClick={onToggleRightPane} disabled={!onToggleRightPane}
             aria-expanded={!rightPaneCollapsed} aria-label={paneLabel} title={paneLabel}>
-            <PanelRight size={16} aria-hidden /><span className="dcc-action-caption">容器</span>
+            <DockRightIcon size={16} decorative /><span className="dcc-action-caption">容器</span>
           </button>
         </>}
       />

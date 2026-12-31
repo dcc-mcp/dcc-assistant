@@ -13,9 +13,9 @@ import { dialogPalette } from '../../src/dialog-palette.js';
 import { hostPolicy, hostSubmitMode, type HostAppearance } from '../../src/conversation/HostTheme.js';
 import { AssistantReplyFrame, ComposerFrame, UserBubble } from '../../src/conversation/DialogFrame.js';
 import { ActivityTraceDisclosure } from './ActivityTraceDisclosure.js';
-import { DocumentPreviewCard } from './DocumentPreviewCard.js';
+import { DocumentPreviewCard } from '../../src/conversation/DocumentPreviewCard.js';
 import { stripLeadingMetadataBlocks } from './metadata.js';
-import { formatSourceBadge } from './sources.js';
+import { formatSourceBadge } from '../../src/conversation/sourceBadge.js';
 import type { ChatSkinId, PersonalTurn, ReasoningDisplayMode } from './model.js';
 
 export interface PersonalWorkbenchThreadProps {

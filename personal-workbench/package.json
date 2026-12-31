@@ -22,6 +22,7 @@
     "dist/index.js",
     "dist/motion",
     "dist/host-sources.md",
+    "dist/licenses",
     "dist/personal-workbench/src/*.d.ts",
     "dist/src/brand/*.d.ts",
     "dist/src/conversation/Persona.d.ts",
@@ -29,7 +30,7 @@
     "dist/src/conversation/images.d.ts",
     "dist/src/conversation/Gallery.d.ts",
     "dist/src/conversation/HostTheme.d.ts",
-    "dist/src/presentation.d.ts",
+    "dist/src/conversation/transcript-types.d.ts",
     "dist/styles.css",
     "dist/styles.css.d.ts",
     "LICENSE",
@@ -42,6 +43,8 @@
     "react": "^19.0.0"
   },
   "dependencies": {
+    "@auroraview/agent-ui": "0.8.1",
+    "@auroraview/icons": "0.1.1",
     "lucide-react": "1.80.0",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",

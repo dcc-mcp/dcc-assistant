@@ -91,7 +91,7 @@ test('five native hosts share one dialog tree, including messages, context, acti
     }
     assert.match(html,/data-profile="chick"/);
     assert.match(html,/data-state="mcp"/);
-    assert.match(html,/dc-activity-dots/);
+    assert.match(html,/av-agent-dots/);
     assert.equal(html.match(/<textarea/g)?.length,1);
     assert.equal(html.match(/<form/g)?.length,1);
     assert.doesNotMatch(html,/data-dcc-(?:dock|density|surface|input)|dc-host-panel|dc-host-fields|dc-questions|dc-sidebar-context/);
@@ -368,22 +368,22 @@ test('the live text follows the avatar and alerts replace the busy indicator', (
     const statuses=html.match(/<p class="av-run-status"[^>]*>.*?<\/p>/g);
     assert.equal(statuses?.length,1);
     assert.ok(statuses[0].includes(label));
-    assert.equal(statuses[0].includes('dc-activity-dots'),!['waiting','failed'].includes(state));
+    assert.equal(statuses[0].includes('av-agent-dots'),!['waiting','failed'].includes(state));
     if (state!=='speaking') assert.doesNotMatch(html,/正在回复/);
   }
   for(const kind of ['approval','error']){
     const html=render({pending:{...live,text:'partial'},notice:{kind,text:'Host notice'}});
     assert.equal(html.match(/role="alert"/g)?.length,1);
-    assert.doesNotMatch(html,/正在回复|av-run-status|dc-activity-dots|aria-busy="true"/);
+    assert.doesNotMatch(html,/正在回复|av-run-status|av-agent-dots|aria-busy="true"/);
   }
   for (const [outcome,label] of [['success','已完成'],['failed','操作失败']]) {
     const html=render({outcome});
     assert.match(html,new RegExp('role="status"[^>]*>[^]*?'+label+'</span>'));
-    assert.doesNotMatch(html,/正在回复|dc-activity-dots/);
+    assert.doesNotMatch(html,/正在回复|av-agent-dots/);
     const tail=render({pending:{...live,text:'last fragment'},outcome});
     assert.ok(tail.includes('data-state="'+outcome+'"'));
     assert.match(tail,/last fragment/);
-    assert.doesNotMatch(tail,/dc-activity-dots|正在回复|正在调用 MCP|aria-busy="true"/);
+    assert.doesNotMatch(tail,/av-agent-dots|正在回复|正在调用 MCP|aria-busy="true"/);
   }
 });
 
@@ -410,7 +410,7 @@ test('the actual coding shell scopes tool cards to its session and never echoes 
         scoped,{...scoped,callId:'done',name:'Earlier result',status:'completed'},
       ]}});
       assert.match(html,/Earlier result/);
-      assert.doesNotMatch(html,/data-status="running"|正在回复|dc-activity-dots/);
+      assert.doesNotMatch(html,/data-status="running"|正在回复|av-agent-dots/);
     }
   } finally {
     if(previous) Object.defineProperty(globalThis,'window',previous);

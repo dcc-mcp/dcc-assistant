@@ -1,7 +1,8 @@
 import type { HostPolicy, HostSpecialty } from '../conversation/HostTheme.js';
 import { publishedImages, replyImagesFor, type PublishedImage } from '../conversation/images.js';
 import type { PersonaState } from '../conversation/Persona.js';
-import { currentDetails, projectTranscript, publicReply, validRun, type PublicDetail, type TranscriptBlock } from '../presentation.js';
+import { currentDetails, projectTranscript, publicReply, validRun } from '../presentation.js';
+import type { PublicDetail, TranscriptBlock } from '../conversation/transcript-types.js';
 
 export type AssistantProfile = 'classic' | 'fold' | 'chick';
 export type RunPhase = 'thinking' | 'searching' | 'executing' | 'waiting' | 'speaking';

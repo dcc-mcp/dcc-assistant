@@ -43,7 +43,7 @@ async function inspect(page, cdp) {
           inert: !!el.closest('[inert]'), rect: rect(el) })), text: document.body.innerText,
         alerts: [...document.querySelectorAll('[role=alert]')].map(el => el.innerText),
         statuses: [...document.querySelectorAll('[role=status]')].map(el => el.innerText),
-        animations: [...document.querySelectorAll('.av-run-status > .dc-activity-dots')].map(el => ({
+        animations: [...document.querySelectorAll('.av-run-status > .av-agent-dots')].map(el => ({
           hiddenFromAT: el.getAttribute('aria-hidden'),
           dots: Array.from(el.children, dot => getComputedStyle(dot).animationName),
         })),
@@ -355,7 +355,7 @@ export async function coverModes({ page, cdp, base, report, save }) {
     assert.equal(await running.count(), 1);
     assert.equal(await running.getAttribute('aria-live'), 'polite');
     assert.ok((await running.innerText()).trim(), 'The busy dots need a visible status label');
-    assert.equal(await running.locator('.dc-activity-dots[aria-hidden=true]').count(), 1);
+    assert.equal(await running.locator('.av-agent-dots[aria-hidden=true]').count(), 1);
     assert.ok(await stop.isEnabled());
     await absent(text('未提供公开活动'));
     await absent(page.locator('.dc-reply[data-streaming=true] article[data-kind]'));

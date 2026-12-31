@@ -1,5 +1,6 @@
 import { publishedImages, type PublishedImage } from '../../src/conversation/images.js';
-import { historyIdentity, projectTranscript, publicReply, transcriptText, type TranscriptBlock } from '../../src/presentation.js';
+import { historyIdentity, projectTranscript, publicReply, transcriptText } from '../../src/presentation.js';
+import type { TranscriptBlock } from '../../src/conversation/transcript-types.js';
 
 /** Presentation only. The host passes already-authorized content, never raw runtime traces or handles. */
 export type ChatSkinId = 'codex-minimal' | 'antigravity-studio' | 'graphite-dcc' | 'warm-editorial' | 'compact-td';
