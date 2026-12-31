@@ -62,19 +62,19 @@ test('approval, failure and termination suppress stale workbench busy indicators
       }));
       assert.ok(html.includes('data-state="'+state+'"'),state);
       assert.ok(html.includes('role="status" aria-live="polite">'+label+'</span>'));
-      assert.doesNotMatch(html,/dc-activity-dots|personal-spin|正在回复|正在核验|正在运行|正在整理回复/);
+      assert.doesNotMatch(html,/av-agent-dots|personal-spin|正在回复|正在核验|正在运行|正在整理回复/);
     }
   }
   const errored=paint({pending},[{...turn,errorText:'Stopped'}]);
   assert.match(errored,/Stopped/);
-  assert.doesNotMatch(errored,/dc-activity-dots|正在回复|正在核验|正在运行/);
+  assert.doesNotMatch(errored,/av-agent-dots|正在回复|正在核验|正在运行/);
   const finished=paint({pending,status:'running'},[{...turn,streaming:false}]);
   assert.match(finished,/data-state="idle"/);
-  assert.doesNotMatch(finished,/dc-activity-dots|personal-spin|正在回复|正在执行 CUA/);
+  assert.doesNotMatch(finished,/av-agent-dots|personal-spin|正在回复|正在执行 CUA/);
   const next=paint({pending:{key:'new',publicDetails:[{...tool,runKey:'new'}]}},[{...turn,streaming:false}]);
   assert.match(next,/data-state="cua"/);
   const history=paint({},[turn,{id:'next',replyMarkdown:'Complete'}]);
-  assert.doesNotMatch(history,/dc-activity-dots|personal-spin|正在回复|正在核验/);
+  assert.doesNotMatch(history,/av-agent-dots|personal-spin|正在回复|正在核验/);
 });
 
 test('workbench ignores mimicked protocols, previous attempts and hidden document activity', () => {
@@ -91,12 +91,12 @@ test('workbench ignores mimicked protocols, previous attempts and hidden documen
   const original=Object.getOwnPropertyDescriptor(globalThis,'document');
   try {
     Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
-    assert.doesNotMatch(paint({pending:active},[turn]),/dc-activity-dots|personal-spin/);
+    assert.doesNotMatch(paint({pending:active},[turn]),/av-agent-dots|personal-spin/);
   } finally {
     if (original) Object.defineProperty(globalThis,'document',original);
     else delete globalThis.document;
   }
-  assert.match(paint({pending:active},[turn]),/dc-activity-dots/);
+  assert.match(paint({pending:active},[turn]),/av-agent-dots/);
 });
 
 test('only a scoped header can request the current motion atlas', () => {

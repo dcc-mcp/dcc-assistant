@@ -38,19 +38,35 @@ const css = bundle.outputFiles.find(file => file.path.endsWith('.css'));
 if (!js || !css) throw new Error('Missing personal workbench script or persona stylesheet');
 await writeFile('dist/index.js', js.contents);
 await copyFile(new URL('../../docs/host-sources.md', import.meta.url), 'dist/host-sources.md');
-// Ship the same activity timeline, scoped to this workbench inside the host.
-const activity = postcss.parse(await readFile(new URL('../../src/conversation/activity-dots.css', import.meta.url), 'utf8'));
-activity.walkRules(rule => {
-  if (rule.parent.type === 'atrule' && rule.parent.name === 'keyframes') return;
-  rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
+await mkdir('dist/licenses', {recursive: true});
+for (const module of ['agent-ui', 'icons']) {
+  await copyFile(`node_modules/@auroraview/${module}/LICENSE`, `dist/licenses/auroraview-${module}-MIT.txt`);
+}
+// Only bring the two shared component families into the standalone scope.
+const componentStyles = postcss.root();
+for (const sheet of ['streaming-cards', 'message-rich']) {
+  const url = new URL(import.meta.resolve(`@auroraview/agent-ui/${sheet}.css`));
+  componentStyles.append(postcss.parse(await readFile(url, 'utf8')));
+}
+componentStyles.append(await readFile(new URL('../../src/conversation/activity-dots.css', import.meta.url), 'utf8'));
+componentStyles.walkComments(comment => comment.remove());
+componentStyles.walkAtRules('keyframes', rule => {
+  if (!rule.params.startsWith('av-agent-dot-')) rule.remove();
 });
+componentStyles.walkRules(rule => {
+  if (rule.parent.type === 'atrule' && rule.parent.name === 'keyframes') return;
+  const selectors = rule.selectors.filter(selector => /^\.av-(?:agent-dots?\b|artifact-)/.test(selector));
+  if (selectors.length) rule.selectors = selectors.map(selector => '.dcc-personal-workbench ' + selector);
+  else rule.remove();
+});
+componentStyles.walkAtRules(rule => { if (!rule.nodes?.length) rule.remove(); });
 const scoped = css.text.replace(/(^[ \t]*|,\s*)\.dc-persona\b/gm, '$1.dcc-personal-workbench .dc-persona');
 const hosts = await readFile(new URL('../../src/host-palette.css', import.meta.url), 'utf8');
 const panel = hosts.replaceAll('[data-dcc-host', '.dcc-personal-workbench[data-dcc-host');
 // Reuse gallery, preview and copy rules, without exporting standalone chat skin or global selectors.
 const shared = postcss.parse(await readFile(new URL('../../src/conversation/conversation.css', import.meta.url), 'utf8'));
 shared.walkRules(rule => {
-  const selectors = rule.selectors.filter(selector => /^(?:\.dc-(?:gallery|item|thumb|size|caption|preview|stage|copy)\b|:is\(\.dc-copy)/.test(selector));
+  const selectors = rule.selectors.filter(selector => /^(?:\.dc-(?:gallery|item|thumb|size|caption|preview|stage|copy|document)\b|:is\(\.dc-copy)/.test(selector));
   if (!selectors.length) rule.remove();
   else rule.selectors = selectors.map(selector => '.dcc-personal-workbench ' + selector);
 });
@@ -65,7 +81,7 @@ const transcript = postcss.parse(await readFile(new URL('../../src/conversation/
 transcript.walkRules(rule => {
   rule.selectors = rule.selectors.map(selector => '.dcc-personal-workbench ' + selector);
 });
-await appendFile('dist/styles.css', [scoped, activity, shared, panel, dialog, transcript].map(part => '\n' + part).join(''));
+await appendFile('dist/styles.css', [scoped, componentStyles, shared, panel, dialog, transcript].map(part => '\n' + part).join(''));
 
 // The scoped stylesheet replaces the source-only CSS import in the published types.
 const personaTypes = 'dist/src/conversation/Persona.d.ts';

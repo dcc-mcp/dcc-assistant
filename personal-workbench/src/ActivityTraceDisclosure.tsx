@@ -1,4 +1,5 @@
-import { ActivityDots } from '../../src/conversation/ActivityDots.js';
+import { AgentActivityDots } from '@auroraview/agent-ui/streaming-cards';
+import { formatElapsedDuration } from '@auroraview/agent-ui';
 import { useActivityClock } from '../../src/conversation/useActivityClock.js';
 import { useMemo, useState } from 'react';
 import {
@@ -194,13 +195,7 @@ export function ActivityTraceDisclosure({
       ? userExpanded
       : displayMode === 'expanded' && hasExpandableBody;
 
-  const rounded = Math.round(elapsedSec);
-  const formattedDuration =
-    elapsedSec >= 60
-      ? `${Math.floor(rounded / 60)}m ${rounded % 60}s`
-      : elapsedSec > 0.2
-        ? `${elapsedSec.toFixed(1)}s`
-        : '';
+  const formattedDuration = elapsedSec > 0.2 ? formatElapsedDuration(elapsedSec * 1000) : '';
 
   const headline = buildCollapsedHeadline({
     streaming: busy,
@@ -230,7 +225,7 @@ export function ActivityTraceDisclosure({
         }`}
       >
         {busy ? (
-          <ActivityDots size="compact" />
+          <AgentActivityDots variant="compact" />
         ) : hasFailedStep ? (
           <AlertCircle size={13} className="shrink-0 text-[#f59e0b]" />
         ) : headline.icon === 'search' ? (

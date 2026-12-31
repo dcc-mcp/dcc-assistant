@@ -75,14 +75,14 @@ test('mode coverage keeps one pending status, the private canary out and publish
   for (const mode of ['simple','coding']) {
     const html=render({...frame(pending),mode});
     assert.equal(html.match(/class="av-run-status" role="status"/g)?.length,1);
-    assert.equal(html.match(/class="dc-activity-dots"/g)?.length,1);
+    assert.equal(html.match(/class="av-agent-dots"/g)?.length,1);
     assert.equal(html.includes('data-kind="diff"'),mode==='coding');
     assert.doesNotMatch(html,/PRIVATE_/);
   }
   const history=render({mode:'coding',messages:['first-public','second-public'].map(id=>({
     id,role:'assistant',content:'Public answer',
   }))});
-  assert.doesNotMatch(history,/av-run-status|dc-activity-dots/);
+  assert.doesNotMatch(history,/av-run-status|av-agent-dots/);
   for(const id of ['first-public','second-public']) assert.ok(history.includes('data-message-id="'+id+'"'));
 });
 

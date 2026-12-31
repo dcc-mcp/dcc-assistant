@@ -4,6 +4,11 @@ This package provides the primary DCC Buddy conversation as controlled React com
 
 ## Use it
 
+The workbench uses the same npm versions of `@auroraview/agent-ui` and
+`@auroraview/icons` as the embedded assistant. It uses the SDK's DCC name
+catalog, activity indicator and file cards. The packaged stylesheet scopes those controls
+to the workbench so the host does not need to import the full Agent UI theme.
+
 Build this directory before resolving the package exports. The consuming React 19 application can use a workspace/local-file dependency named `@dcc-mcp/personal-workbench`, or install a locally produced `npm pack` tarball from reviewed inputs. The package ships ESM, TypeScript declarations and compiled **scoped CSS**. Its first-party portraits and pet artwork are embedded in the module and require `img-src data:` in the host content security policy. Build from the repository checkout so the shared renderer and artwork are available. No package has been published.
 
 ```tsx
