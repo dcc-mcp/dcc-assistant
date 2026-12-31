@@ -14,12 +14,27 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
   onUnavailable?: () => void;
 }): boolean {
   const [active, setActive] = useState(false);
+  const transferRef = useRef<AbortController | null>(null);
   const deliver = useEffectEvent(({ files, unavailable }: AttachmentBatch) => {
+    if (!enabled) {
+      if (files.length || unavailable) onUnavailable?.();
+      return;
+    }
     if (files.length) onFiles(files);
     if (unavailable) onUnavailable?.();
   });
   // A local drag can outlast a change of permissions or a running turn.
   const localDrag = useRef<DragEvent | null>(null);
+
+  // Pending reads belong to the draft, even while its drop listeners are disabled.
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    transferRef.current = controller;
+    return () => {
+      controller.abort();
+      if (transferRef.current === controller) transferRef.current = null;
+    };
+  }, [ref, owner]);
 
   useLayoutEffect(() => {
     const zone = ref.current;
@@ -56,8 +71,9 @@ export function useAttachmentDropZone(ref: RefObject<HTMLElement | null>, {
         if (!accept) return;
         const batch = attachmentBatch(data);
         if (batch instanceof Promise) {
+          const transfer = transferRef.current;
           void batch.then(value => {
-            if (!controller.signal.aborted) deliver(value);
+            if (transfer && !transfer.signal.aborted) deliver(value);
           });
         } else deliver(batch);
       } else if (!accept) {
