@@ -74,8 +74,23 @@ test('read aloud avoids remote voices and does not narrate code blocks or link t
   assert.equal(spokenText('# 结果\n~~~py\nnever_execute()\n~~~\n[详见](file:///private)').includes('private'),false);
   assert.doesNotMatch(spokenText('检查\n~~~py\nnever_execute()\n~~~\n完成'),/never_execute/);
 });
-test('the workspace consumes the pinned @auroraview/agent-ui release package directly',async()=>{
-  const pkg=JSON.parse(await readFile('package.json','utf8'));
-  const dep=pkg.dependencies?.['@auroraview/agent-ui'] ?? '';
-  assert.match(dep,/try-auroraview\/auroraview-agent-ui\/releases\/download\/v\d+\.\d+\.\d+\/auroraview-agent-ui-\d+\.\d+\.\d+\.tgz$/);
+test('the workspace installs the two verified AuroraView packages from the public npm registry', async () => {
+  const read = async path => JSON.parse(await readFile(path, 'utf8'));
+  const manifest = await read('package.json');
+  const { packages } = await read('package-lock.json');
+  for (const [key, version, integrity] of [
+    ['agent-ui', '0.8.1', 'sha512-JyAoXfZUwrbv6mAGLYeJkP6YCFuTSvxjkaBdgGbx5YrHrc6QyPlBoXj6ciwOqdl2hiQXewjg73WISamuL1Lujg=='],
+    ['icons', '0.1.1', 'sha512-QFVfeCVhTA+uyaquyOyD6laa0sdB40xMlnXed8U3TYsogJCVgrnISIB/TA7t01wJeP7l823fd4AsdGLvJ+YLlg=='],
+  ]) {
+    const name = '@auroraview/' + key;
+    const entry = packages['node_modules/' + name];
+    assert.equal(manifest.dependencies[name], version);
+    assert.equal(packages[''].dependencies[name], version);
+    assert.equal(entry.version, version);
+    assert.equal(entry.resolved, `https://registry.npmjs.org/${name}/-/${key}-${version}.tgz`);
+    assert.equal(entry.integrity, integrity);
+    const installed = await read(`node_modules/${name}/package.json`);
+    assert.equal(installed.name, name);
+    assert.equal(installed.version, version);
+  }
 });

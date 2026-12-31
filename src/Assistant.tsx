@@ -2,8 +2,8 @@ import { SessionDrafts, type DraftOwner } from './session-drafts.js';
 import { FocusProjectPicker } from './conversation/FocusProjectPicker.js';
 import { Dictation } from './cuemesh/Dictation.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CodeXml, Plus, Monitor, Cpu, ChevronDown } from 'lucide-react';
-import { AgentToolIcon } from '@auroraview/agent-ui/icons';
+import { CodeXml, Plus, Cpu, ChevronDown } from 'lucide-react';
+import { RemoteDisplayIcon, ThemeMoonIcon, ThemeSunIcon } from '@auroraview/icons/ui';
 import { AgentWorkspace, visiblePanes, type AgentWorkspacePanel } from './agent-ui/workspace.js';
 import WorkspaceSidebar from './cuemesh/WorkspaceSidebar.js';
 import CueMeshThread from './cuemesh/Thread.js';
@@ -30,10 +30,11 @@ import { publishedPictures } from './conversation/images.js';
 function ThemeButton() {
   const [light, setLight] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
   const label = light ? '切换至深色' : '切换至浅色';
+  const Icon = light ? ThemeMoonIcon : ThemeSunIcon;
   return <button type="button" className="cm-icon dc-theme" title={label} aria-label={label} onClick={() => {
     applyThemeInstant(light ? 'dark' : 'light');
     setLight(!light);
-  }}><AgentToolIcon name={light ? 'theme-moon' : 'theme-sun'} size={16} decorative /></button>;
+  }}><Icon size={16} decorative /></button>;
 }
 
 const noop = () => {};
@@ -202,7 +203,7 @@ export function Assistant({client, motionPreference}: {
   const targetName = embedded?.policy.name ?? '本机电脑';
   const projectBar = session && <div className="dcc-context-row dc-bound-context">
     <span className="dc-instance-chip" title={view.instanceId}>
-      <Monitor size={15} aria-hidden />
+      <RemoteDisplayIcon size={15} decorative />
       <span className="dc-bound-host" title={targetName}>{targetName}</span>
       {embedded && <small>· {view.instanceId.slice(0, 8)}</small>}
     </span>

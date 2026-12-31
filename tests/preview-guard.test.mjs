@@ -63,15 +63,7 @@ test('stable host artifact IDs survive reorder, URL refresh, and removal', () =>
   assert.equal(typeof referenceRatio(3, 1), 'number');
 });
 
-test('standalone panel keeps image-only runtime, modal Escape/focus restore, and no new runtime dependency', async () => {
-  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.dependencies['@auroraview/agent-ui'],
-    'https://github.com/try-auroraview/auroraview-agent-ui/releases/download/v0.8.0/auroraview-agent-ui-0.8.0.tgz');
-  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
-  const sdk = lock.packages['node_modules/@auroraview/agent-ui'];
-  assert.equal(sdk.resolved, pkg.dependencies['@auroraview/agent-ui']);
-  assert.equal(sdk.version, '0.8.0');
-  assert.equal(sdk.integrity, 'sha512-3jxkSDi3cAzpFLuRFwJvNC41EHV1lnE2DSUGKygiOpotRRHSsXV0CYOKsJuxavGgQCXzURRJHF6slfa0vBhjFA==');
+test('standalone preview keeps modal Escape and focus restoration', async () => {
   const preview = await readFile(new URL('../src/conversation/Preview.tsx', import.meta.url), 'utf8');
   assert.match(preview, /node\.showModal\(\)/);
   assert.match(preview, /node\.close\(\)/);
